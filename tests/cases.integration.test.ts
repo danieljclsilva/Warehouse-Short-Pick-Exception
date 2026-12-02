@@ -11,6 +11,7 @@ import { GET as getCase } from "../src/app/api/cases/[id]/route";
 import { POST as addLine } from "../src/app/api/cases/[id]/lines/route";
 import { GET as listCases, POST as createCaseRoute } from "../src/app/api/cases/route";
 import { POST as lookup } from "../src/app/api/cases/lookup/route";
+import { POST as createManualCaseRoute } from "../src/app/api/cases/manual/route";
 
 const describeDatabase = process.env.DATABASE_URL ? describe : describe.skip;
 const request = (path: string, method: string, body?: unknown, cookie?: string) => new Request(`http://localhost${path}`, {
@@ -88,6 +89,44 @@ describeDatabase("Phase 2 case workflow against PostgreSQL", () => {
       const response = await lookup(request("/api/cases/lookup", "POST", { orderNumber }, pickerCookie));
       expect(response.status).toBe(400);
     }
+  });
+
+  it("finds another picker's open report without exposing it to an unrelated picker", async () => {
+    const orderNumber = `67${runOrder}`;
+    const payload = { orderNumber, firstLine };
+    const created = await createCaseRoute(request("/api/cases", "POST", payload, pickerCookie));
+    expect(created.status).toBe(201);
+    const original = (await created.json()).case;
+    caseIds.push(original.id);
+
+    const restrictedLookup = await lookup(request("/api/cases/lookup", "POST", { orderNumber }, otherPickerCookie));
+    const restrictedCreate = await createCaseRoute(request("/api/cases", "POST", payload, otherPickerCookie));
+    for (const response of [restrictedLookup, restrictedCreate]) {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toStrictEqual({
+        code: "OPEN_CASE_NOT_ACCESSIBLE",
+        error: "An open case exists for this order, but you cannot access it",
+      });
+    }
+
+    const leaderLookup = await lookup(request("/api/cases/lookup", "POST", { orderNumber }, leaderCookie));
+    expect(leaderLookup.status).toBe(200);
+    expect(await leaderLookup.json()).toMatchObject({
+      kind: "OPEN", case: { id: original.id, pickerName: "Case picker" },
+    });
+    const manualConflict = await createManualCaseRoute(request("/api/cases/manual", "POST", payload, leaderCookie));
+    expect(manualConflict.status).toBe(409);
+    expect(await manualConflict.json()).toMatchObject({
+      code: "OPEN_CASE_EXISTS", case: { id: original.id, lines: [{ id: original.lines[0].id }] },
+    });
+
+    const assistant = await makeUser("ASSISTANT", "assistant");
+    const assistantCookie = (await createSession(assistant.id)).cookie.split(";")[0]!;
+    const assistantLookup = await lookup(request("/api/cases/lookup", "POST", { orderNumber }, assistantCookie));
+    expect(assistantLookup.status).toBe(200);
+    expect(await assistantLookup.json()).toMatchObject({ kind: "OPEN", case: { id: original.id } });
+    expect(await getDb().select().from(orderCases).where(eq(orderCases.orderNumber, orderNumber))).toHaveLength(1);
+    expect(await getDb().select().from(shortPickLines).where(eq(shortPickLines.caseId, original.id))).toHaveLength(1);
   });
 
   it("rechecks historical IDs and serializes concurrent order creation", async () => {
