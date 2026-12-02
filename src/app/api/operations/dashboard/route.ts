@@ -7,8 +7,13 @@ export async function GET(request: Request) {
   try {
     const auth = await authenticate(request);
     if (!auth) return jsonError("Unauthenticated", 401);
-    const { page, pageSize } = parsePaginationParams(new URL(request.url).searchParams);
-    const parsed = operationsDashboardQuerySchema.parse({ page, pageSize, closedPage: new URL(request.url).searchParams.get("closedPage") ?? undefined });
-    return Response.json(await getOperationsDashboard(auth, { page: parsed.page, pageSize: parsed.pageSize, closedPage: parsed.closedPage }));
+    const params = new URL(request.url).searchParams;
+    const { page, pageSize } = parsePaginationParams(params);
+    const parsed = operationsDashboardQuerySchema.parse({
+      page, pageSize, closedPage: params.get("closedPage") ?? undefined,
+      q: params.get("q") ?? undefined, phase: params.get("phase") ?? undefined,
+      sort: params.get("sort") ?? undefined,
+    });
+    return Response.json(await getOperationsDashboard(auth, parsed));
   } catch (error) { return handleRouteError(error); }
 }

@@ -59,11 +59,12 @@ describeDatabase("F10 global dashboard summary against PostgreSQL", () => {
   }
 
   async function makeLine(caseId: string, state: "OPEN" | "CHECKING" | "FOUND" | "RESOLVED" | "CANCELLED", missingQuantity: number,
-    extra?: { retrievalState?: string; replenishmentState?: string }) {
+    extra?: { retrievalState?: string; replenishmentState?: string; retrievalResponsibleUserId?: string }) {
     const [row] = await getDb().insert(shortPickLines).values({ caseId, originalLocation: `DS-${suffix}-${randomUUID().slice(0, 6)}`.toUpperCase(),
       sku: `DS-SKU-${randomUUID().slice(0, 6)}`.toUpperCase(), missingQuantity, reportedByUserId: reporterId, state,
       ...(extra?.retrievalState ? { retrievalState: extra.retrievalState } : {}),
       ...(extra?.replenishmentState ? { replenishmentState: extra.replenishmentState } : {}),
+      retrievalResponsibleUserId: extra?.retrievalResponsibleUserId ?? null,
       ...(state === "RESOLVED" || state === "CANCELLED" ? { resolvedAt: new Date() } : {}) }).returning();
     return row!;
   }
@@ -126,7 +127,7 @@ describeDatabase("F10 global dashboard summary against PostgreSQL", () => {
     await makeLine(caseA.id, "CHECKING", 1);
     // Completed-replenishment CHECKING with a pending retrieval obligation stays an
     // open line (and its pieces) but leaves the check queue: no checking delta.
-    await makeLine(caseA.id, "CHECKING", 2, { retrievalState: "PENDING", replenishmentState: "COMPLETED" });
+    await makeLine(caseA.id, "CHECKING", 2, { retrievalState: "PENDING", replenishmentState: "COMPLETED", retrievalResponsibleUserId: reporterId });
     await makeLine(caseA.id, "RESOLVED", 5);
     await makeLine(caseA.id, "CANCELLED", 2);
     // Case B (STAGED, lenient 1440-min config, aged 60m -> NOT over threshold): OPEN x2 + FOUND x1.

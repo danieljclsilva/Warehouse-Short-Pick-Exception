@@ -147,6 +147,7 @@ describeDatabase("working-hours case clock against PostgreSQL", () => {
   });
 
   it("counts the global over-threshold independent of page size", async () => {
+    const agedCase = await makeCase(new Date("2026-10-09T14:30:00Z"));
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(BUSINESS_NOW);
     try {
@@ -154,7 +155,7 @@ describeDatabase("working-hours case clock against PostgreSQL", () => {
       const narrow = await getOperationsDashboard(auth, { page: 1, pageSize: 1 });
       expect(narrow.metrics.overThreshold).toBe(wide.metrics.overThreshold);
       expect(narrow.summary.overThreshold).toBe(wide.metrics.overThreshold);
-      const target = wide.cases.find((row) => caseIds.includes(row.id));
+      const target = wide.cases.find((row) => row.id === agedCase.id);
       expect(target).toMatchObject({ elapsedWorkingMinutes: 60 });
       expect(wide.recentClosedCases.length).toBeGreaterThanOrEqual(0);
     } finally {

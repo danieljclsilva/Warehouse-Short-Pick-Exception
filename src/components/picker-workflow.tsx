@@ -11,6 +11,8 @@ import { ErrorLogPrompt, ErrorLogReminderStrip, type ErrorLogPromptEntry } from 
 import { SharedCaseLineCard } from "@/components/case-line-card";
 import { PaginationControls, type PageMeta } from "@/components/pagination-controls";
 import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
+import { useVisibilityPolling } from "@/components/use-visibility-polling";
+import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
 type RetrievalPage = PageMeta & { retrievals: RetrievalItem[] };
 type ShortPickLine = { id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation?: string | null; retrievalState?: string; retrievalResponsibleUserId?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null };
@@ -19,6 +21,7 @@ type OrderCase = {
   orderNumber: string;
   phase: string;
   physicalState: string;
+  stagingLocation?: string;
   createdAt: string;
   resolvedAt?: string | null;
   workingHours?: WorkingHours;
@@ -158,6 +161,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const [timelinePages, setTimelinePages] = useState<Record<string, number>>({});
   const [openCaseTabs, setOpenCaseTabs] = useState<OpenCaseTab[]>([]);
   const [openCasesLoading, setOpenCasesLoading] = useState(canViewOwnCases);
+  const openCaseRequest = useRef(0);
   const [retrievalPage, setRetrievalPage] = useState<RetrievalPage | null>(null);
   const [retrievalLoadFailed, setRetrievalLoadFailed] = useState(false);
   const requestedRetrievalPage = useRef(1);
@@ -194,22 +198,24 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     if (!response.ok) throw new Error(tr("caseLoadError"));
     return (body.cases || []).map(({ id, orderNumber }) => ({ id, orderNumber }));
   }, [tr]);
-  const loadOpenCaseTabs = useCallback(async () => {
+  const loadOpenCaseTabs = useCallback(async (background = false) => {
     if (!canViewOwnCases) return;
+    const request = ++openCaseRequest.current;
     try {
-      setOpenCaseTabs(await fetchOpenCaseTabs());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("caseLoadError")); }
-    finally { setOpenCasesLoading(false); }
+      const tabs = await fetchOpenCaseTabs();
+      if (request === openCaseRequest.current) setOpenCaseTabs(tabs);
+    } catch (cause) {
+      if (!background && request === openCaseRequest.current) setError(cause instanceof Error ? cause.message : tr("caseLoadError"));
+    } finally {
+      if (request === openCaseRequest.current) setOpenCasesLoading(false);
+    }
   }, [canViewOwnCases, fetchOpenCaseTabs, tr]);
   useEffect(() => {
     if (!canViewOwnCases) return;
-    let cancelled = false;
-    fetchOpenCaseTabs()
-      .then((tabs) => { if (!cancelled) setOpenCaseTabs(tabs); })
-      .catch((cause: unknown) => { if (!cancelled) setError(cause instanceof Error ? cause.message : tr("caseLoadError")); })
-      .finally(() => { if (!cancelled) setOpenCasesLoading(false); });
-    return () => { cancelled = true; };
-  }, [canViewOwnCases, fetchOpenCaseTabs, tr]);
+    const timer = window.setTimeout(() => { void loadOpenCaseTabs(); }, 0);
+    return () => { window.clearTimeout(timer); openCaseRequest.current += 1; };
+  }, [canViewOwnCases, loadOpenCaseTabs]);
+  useVisibilityPolling(() => loadOpenCaseTabs(true), 5_000, canViewOwnCases, { immediate: false });
   const refreshLiveData = useCallback(async () => {
     if (activeCaseId) {
       const timelinePage = timelinePages[activeCaseId] ?? 1;
@@ -554,9 +560,8 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
           </>}
           linesClassName="check-detail-lines"
           lines={displayCase.lines.length === 0 ? <p className="case-empty-lines">{tr("noItemsYet")}</p> : displayCase.lines.map((line) => {
-              const canRetrieveLine = canConfirmRetrieval && !["RESOLVED", "CANCELLED"].includes(line.state)
-                && (line.state === "FOUND" || line.replenishmentState === "COMPLETED")
-                && line.retrievalResponsibleUserId === userId && ["PENDING", "FAILED"].includes(line.retrievalState || "");
+              const canRetrieveLine = canConfirmRetrieval && line.retrievalResponsibleUserId === userId
+                && hasPendingRetrievalObligation(line);
               const canReportLocationLine = canReportLocation && activeCase && activeCase.phase !== "CLOSED" && !["RESOLVED", "CANCELLED"].includes(line.state);
               return <span key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined} className="picker-detail-line-anchor"><SharedCaseLineCard
                 tr={tr}
@@ -601,7 +606,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
               <button className="primary-button" type="submit" disabled={busy || !caseMessage.trim()}>{tr("sendCaseMessage")}</button>
             </form> : null}
           afterTimeline={<>
-            {activeCase && canStage && activeCase.phase === "PICKING" && <div className="case-stage-panel">{stageConfirm ? <><p>{tr("stagingConfirm")}</p><div className="case-stage-actions"><button className="secondary-button" type="button" onClick={() => setStageConfirm(false)} disabled={busy}>{tr("cancel")}</button><button className="primary-button" type="button" onClick={() => void stageOrder()} disabled={busy}>{tr("stagingConfirmButton")}</button></div></> : <button className="secondary-button" type="button" onClick={() => setStageConfirm(true)} disabled={busy}>{tr("stagingAction")}</button>}</div>}
+            {activeCase && canStage && activeCase.phase === "PICKING" && <div className="case-stage-panel">{stageConfirm ? <><p>{activeCase.stagingLocation ? tr("confirmStagedPlacement", { location: activeCase.stagingLocation }) : tr("stagingConfirm")}</p><div className="case-stage-actions"><button className="secondary-button" type="button" onClick={() => setStageConfirm(false)} disabled={busy}>{tr("cancel")}</button><button className="primary-button" type="button" onClick={() => void stageOrder()} disabled={busy}>{tr("stagingConfirmButton")}</button></div></> : <button className="secondary-button" type="button" onClick={() => setStageConfirm(true)} disabled={busy}>{tr("stagingAction")}</button>}</div>}
             {activeCase && canClose && activeCase.phase !== "CLOSED" && activeCase.lines.length > 0 && activeCase.lines.every((line) => ["RESOLVED", "CANCELLED"].includes(line.state)) && <button className="secondary-button case-close-button" type="button" disabled={busy} onClick={() => void closeResolvedCase()}>{tr("closeCase")}</button>}
           </>}
         />

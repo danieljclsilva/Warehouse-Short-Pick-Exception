@@ -102,3 +102,8 @@
   .detailGrid { gap: 9px; grid-template-columns: repeat(2, 1fr); }.reopenAction { grid-template-columns: 1fr 1fr; }.reopenAction button { grid-column: 1 / -1; }.messageForm { grid-template-columns: 1fr; }.messageForm button { justify-self: start; }
 }
 @media (max-width: 430px) { .manualForm { grid-template-columns: 1fr; }.manualForm .wide { grid-column: auto; }.filters { grid-template-columns: 1fr; }.search { grid-column: auto; }.closeAction { grid-template-columns: 1fr; }.drawer { padding-left: 15px; padding-right: 15px; }.detailGrid { grid-template-columns: 1fr 1fr; } }
+
+.reopenLines { grid-column: 1 / -1; margin: 0; min-width: 0; border: 1px solid var(--ops-line); border-radius: 9px; padding: 10px 12px; }
+.reopenLines legend { font-weight: 750; padding: 0 4px; }
+.reopenLines small { color: var(--ink-soft); }
+.reopenPlacement { grid-column: 1 / -1; }

@@ -1,5 +1,5 @@
 import { normalizeWarehouseLocation } from "@/domain/warehouse-location";
-import { and, desc, eq, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { auditLog, caseEvents, caseMessages, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
@@ -26,7 +26,12 @@ export const manualCaseSchema = z.object({
 });
 export const messageSchema = z.object({ message: z.string().trim().min(1).max(2000), lineId: z.uuid().optional() });
 export const closeCaseSchema = z.object({ administrativeResolutionReason: z.string().trim().min(5).max(500).optional() });
-export const reopenCaseSchema = z.object({ phase: z.enum(["PICKING", "STAGED"]), responsibleUserId: z.uuid(), lineIds: z.array(z.uuid()).min(1).max(100) });
+export const reopenCaseSchema = z.object({
+  phase: z.enum(["PICKING", "STAGED"]),
+  responsibleUserId: z.uuid(),
+  lineIds: z.array(z.uuid()).min(1).max(100),
+  confirmedPhysicalPlacement: z.boolean().default(false),
+});
 export const caseResponsibilitySchema = z.object({ userId: z.uuid() });
 
 function requireManager(auth: AuthContext) {
@@ -35,19 +40,39 @@ function requireManager(auth: AuthContext) {
 
 export const operationsDashboardQuerySchema = paginationQuerySchema.extend({
   closedPage: z.coerce.number().int().min(1).max(10_000).default(1),
+  q: z.string().trim().max(120).default(""),
+  phase: z.enum(["ALL", "PICKING", "STAGED"]).default("ALL"),
+  sort: z.enum(["OLDEST", "NEWEST", "ORDER"]).default("OLDEST"),
 });
 
-export async function getOperationsDashboard(auth: AuthContext, options: { page?: number; pageSize?: number; closedPage?: number } = {}) {
+export async function getOperationsDashboard(auth: AuthContext, options: z.input<typeof operationsDashboardQuerySchema> = {}) {
   requireManager(auth);
-  const parsed = operationsDashboardQuerySchema.parse({ page: options.page ?? 1, pageSize: options.pageSize ?? 20, closedPage: options.closedPage ?? 1 });
+  const parsed = operationsDashboardQuerySchema.parse(options);
   const db = getDb();
   const now = new Date();
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const configuration = (await getCurrentConfiguration(db)).values;
   const threshold = configuration.CRITICAL_THRESHOLD_MINUTES;
-  const [openCountRow] = await db.select({ count: sql<number>`count(*)::int` }).from(orderCases).where(activePhase);
-  const openTotal = openCountRow?.count ?? 0;
-  const rows = await db.select().from(orderCases).where(activePhase).orderBy(orderCases.createdAt).limit(parsed.pageSize).offset(paginationOffset(parsed.page, parsed.pageSize));
+  const queueFilter = and(
+    parsed.phase === "ALL" ? activePhase : eq(orderCases.phase, parsed.phase),
+    parsed.q ? or(
+      sql`strpos(${orderCases.orderNumber}, ${parsed.q}) > 0`,
+      sql`exists (
+        select 1 from ${users}
+        where (${users.id} = ${orderCases.pickingUserId} or ${users.id} = ${orderCases.currentCaseResponsibleUserId})
+          and strpos(lower(${users.displayName}), lower(${parsed.q})) > 0
+      )`,
+    ) : undefined,
+  );
+  const numericOrder = sql`ltrim(${orderCases.orderNumber}, '0')`;
+  const queueSort = parsed.sort === "ORDER"
+    ? [sql`length(${numericOrder})`, numericOrder, orderCases.orderNumber, orderCases.id]
+    : parsed.sort === "NEWEST" ? [desc(orderCases.createdAt), desc(orderCases.id)] : [orderCases.createdAt, orderCases.id];
+  const [[queueCountRow], rows] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(orderCases).where(queueFilter),
+    db.select().from(orderCases).where(queueFilter).orderBy(...queueSort).limit(parsed.pageSize).offset(paginationOffset(parsed.page, parsed.pageSize)),
+  ]);
+  const queueTotal = queueCountRow?.count ?? 0;
   const [closedCountRow] = await db.select({ count: sql<number>`count(*)::int` }).from(orderCases).where(eq(orderCases.phase, "CLOSED"));
   const closedTotal = closedCountRow?.count ?? 0;
   const closedRows = await db.select().from(orderCases).where(eq(orderCases.phase, "CLOSED")).orderBy(desc(orderCases.resolvedAt)).limit(parsed.pageSize).offset(paginationOffset(parsed.closedPage, parsed.pageSize));
@@ -125,12 +150,12 @@ export async function getOperationsDashboard(auth: AuthContext, options: { page?
     if (elapsedWorkingMinutes(candidate.createdAt, now, workingHoursFromConfiguration(candidateConfig), now) >= candidateConfig.CRITICAL_THRESHOLD_MINUTES) globalOverThresholdCount += 1;
   }
   const resolvedToday = resolved?.count ?? 0;
-  const summary = { openCases: openTotal, openLines: globalOpenLines?.count ?? 0, checking: globalChecking?.count ?? 0,
+  const summary = { openCases: overThresholdRows.length, openLines: globalOpenLines?.count ?? 0, checking: globalChecking?.count ?? 0,
     staged: globalStaged?.count ?? 0, overThreshold: globalOverThresholdCount, resolvedToday,
     openMissingQuantity: globalMissing?.total ?? 0 };
   const closedSchedules = new Map(versionRows.map((row) => [row.id, workingHoursFromConfiguration(row.values)]));
   return { metrics: {
-    openCases: openTotal,
+    openCases: summary.openCases,
     openShortPicks: summary.openLines,
     openMissingQuantity: summary.openMissingQuantity,
     checking: summary.checking,
@@ -138,7 +163,7 @@ export async function getOperationsDashboard(auth: AuthContext, options: { page?
     overThreshold: summary.overThreshold,
     resolvedToday: summary.resolvedToday,
   }, summary, attentionThresholdMinutes: threshold, thresholds: { warning: configuration.WARNING_THRESHOLD_MINUTES, attention: configuration.ATTENTION_THRESHOLD_MINUTES, critical: configuration.CRITICAL_THRESHOLD_MINUTES }, cases,
-    ...paginationMeta(openTotal, parsed.page, parsed.pageSize),
+    ...paginationMeta(queueTotal, parsed.page, parsed.pageSize),
     recentClosedCases: closedRows.map((row) => { const workingHours = closedSchedules.get(row.configurationVersionId) ?? workingHoursFromConfiguration(null);
       return {
         id: row.id, orderNumber: row.orderNumber, phase: "CLOSED" as const, createdAt: row.createdAt, resolvedAt: row.resolvedAt,
@@ -277,8 +302,15 @@ export async function reopenCase(auth: AuthContext, caseId: string, input: z.inf
     const lines = await tx.select().from(shortPickLines).where(and(eq(shortPickLines.caseId, caseId), inArray(shortPickLines.id, lineIds)));
     if (lines.length !== lineIds.length || lines.some((line) => !terminalStates.has(line.state))) throw new CaseApiError("CASE_NOT_CLOSABLE", "Select terminal lines from this case", 400);
     const now = new Date();
+    const staged = input.phase === "STAGED";
+    const configuration = staged ? await getConfigurationVersion(tx, record.configurationVersionId) : null;
+    if (staged && !configuration) throw new Error("Case configuration version is missing");
+    if (configuration?.values.REQUIRE_STAGING_CONFIRMATION && !input.confirmedPhysicalPlacement) {
+      throw new CaseApiError("CASE_NOT_OPEN", "Physical staging confirmation is required", 400);
+    }
+    const physicalLocation = configuration?.values.SHORT_PICK_HOLD_LOCATION_NAME ?? null;
     await tx.update(orderCases).set({ phase: input.phase, physicalState: input.phase === "PICKING" ? "WITH_PICKER" : "SHORT_PICK_HOLD",
-      physicalLocation: input.phase === "PICKING" ? null : record.physicalLocation,
+      physicalLocation, stagedAt: staged ? now : null,
       currentCaseResponsibleUserId: input.responsibleUserId, pickingUserId: input.phase === "PICKING" ? input.responsibleUserId : record.pickingUserId,
       reopenedAt: now, resolvedAt: null, resolvedByUserId: null, updatedAt: now, version: sql`${orderCases.version} + 1` }).where(eq(orderCases.id, caseId));
     for (const line of lines) {
@@ -288,10 +320,10 @@ export async function reopenCase(auth: AuthContext, caseId: string, input: z.inf
         resolvedAt: null, resolutionCode: null, updatedAt: now, version: sql`${shortPickLines.version} + 1` }).where(eq(shortPickLines.id, line.id));
       await tx.insert(checkTasks).values({ shortPickLineId: line.id });
     }
-    await tx.insert(caseEvents).values({ caseId, actorUserId: auth.user.id, eventType: "CASE_REOPENED", details: { phase: input.phase, responsibleUserId: input.responsibleUserId, lineIds } });
-    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "CASE_REOPENED", details: { caseId, lineIds, responsibleUserId: input.responsibleUserId } });
+    await tx.insert(caseEvents).values({ caseId, actorUserId: auth.user.id, eventType: "CASE_REOPENED", details: { phase: input.phase, responsibleUserId: input.responsibleUserId, lineIds, physicalLocation } });
+    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "CASE_REOPENED", details: { caseId, lineIds, responsibleUserId: input.responsibleUserId, phase: input.phase, physicalLocation } });
     await insertResponsibilityNotification(tx, { recipientUserId: input.responsibleUserId,
-      type: "RESPONSIBILITY_CASE_REOPENED", caseId, payload: { orderNumber: record.orderNumber, phase: input.phase, lineIds } });
+      type: "RESPONSIBILITY_CASE_REOPENED", caseId, payload: { orderNumber: record.orderNumber, phase: input.phase, lineIds, physicalLocation } });
     return { caseId, phase: input.phase };
   });
   return result;

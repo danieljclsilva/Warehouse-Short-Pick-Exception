@@ -8,6 +8,7 @@ export type CaseTimelineEvent = {
   createdAt: string;
   actorName?: string | null;
   assigneeName?: string | null;
+  details?: Record<string, unknown> | null;
   completionCode?: string | null;
   discoveredLocation?: string | null;
   originalLocation?: string | null;
@@ -67,6 +68,9 @@ export function checkCompletedDetail(event: CaseTimelineEvent, tr: Translator): 
 const ASSIGNMENT_TYPES = new Set(["CHECK_ASSIGNED", "CHECK_REASSIGNED", "CHECK_CLAIMED", "RETRIEVAL_ASSIGNED", "RESPONSIBILITY_CHANGED", "CASE_REOPENED", "CASE_REPAIRED", "CHECK_REQUESTED", "CASE_CREATED"]);
 
 export function timelineLabelFor(event: CaseTimelineEvent, tr: Translator): string {
+  if (event.eventType === "RETRIEVAL_ASSIGNED" && event.details?.responsibleUserId === null) {
+    return tr("event_RETRIEVAL_UNASSIGNED");
+  }
   if (event.eventType !== "CHECK_COMPLETED") {
     const base = tr(`event_${event.eventType}` as MessageKey);
     if (ASSIGNMENT_TYPES.has((event.eventType || "").toUpperCase()) && event.assigneeName) {

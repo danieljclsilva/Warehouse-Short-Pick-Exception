@@ -5,6 +5,7 @@ import { CaseStatusBadge } from "@/components/case-status-badge";
 import { CaseTimeline, type CaseTimelineEvent, type CaseTimelineMessage } from "@/components/case-timeline";
 import { ReplenishmentForm } from "@/components/replenishment-form";
 import { ScanInput } from "@/components/scan-input";
+import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
 export type SharedTranslator = (key: MessageKey, values?: Record<string, string>) => string;
 
@@ -82,9 +83,8 @@ export function SharedCaseLineCard({
   const isTerminal = line.state === "RESOLVED" || line.state === "CANCELLED" || isClosed;
   // Completed replenishment materializes a pending physical-retrieval obligation
   // even when the main line state is not FOUND (checked by actual metadata).
-  const retrievalPending = !isTerminal && actions.canRetrieve
-    && (retrieval === "PENDING" || retrieval === "FAILED")
-    && (line.state === "FOUND" || replenishment === "COMPLETED");
+  const retrievalPending = !isClosed && actions.canRetrieve
+    && hasPendingRetrievalObligation({ state: line.state, retrievalState: retrieval, replenishmentState: replenishment });
   const showWriter = actions.canRecordReplenishment && !isTerminal;
   const requestCheck = !isTerminal && (actions.canRequestCheck ?? false) && projection?.nextActionCode === "REQUEST_CHECK"
     && line.state === "OPEN" && replenishment !== "COMPLETED";

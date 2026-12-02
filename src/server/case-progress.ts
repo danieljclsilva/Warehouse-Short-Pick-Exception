@@ -1,13 +1,14 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { auditLog, caseEvents, checkTasks, orderCases, shortPickLines, users } from "@/db/schema";
+import { auditLog, caseEvents, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { CaseApiError, hasCurrentCaseResponsibility, isRecordedCaseParticipant } from "@/server/cases";
 import { insertInformationalNotification, insertResponsibilityNotification } from "@/server/notifications";
 import { paginationMeta, paginationOffset, paginationQuerySchema } from "@/server/pagination";
-import { getConfigurationVersion } from "@/server/configuration";
+import { getConfigurationVersion, normalizeConfigurationValues } from "@/server/configuration";
+import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 import {
   isEligibleRetrievalOwner,
   loadCandidate,
@@ -45,12 +46,14 @@ export async function listMyRetrievals(auth: AuthContext, options: { page?: numb
   const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(shortPickLines)
     .innerJoin(orderCases, eq(shortPickLines.caseId, orderCases.id)).where(where);
   const total = countRow?.count ?? 0;
-  const rows = await db.select({ line: shortPickLines, case: orderCases }).from(shortPickLines)
+  const rows = await db.select({ line: shortPickLines, case: orderCases, configuration: configurationVersions.values }).from(shortPickLines)
     .innerJoin(orderCases, eq(shortPickLines.caseId, orderCases.id))
+    .leftJoin(configurationVersions, eq(orderCases.configurationVersionId, configurationVersions.id))
     .where(where)
     .orderBy(desc(shortPickLines.updatedAt)).limit(parsed.pageSize).offset(paginationOffset(parsed.page, parsed.pageSize));
   const retrievals = rows.map((row) => ({ lineId: row.line.id, caseId: row.case.id, orderNumber: row.case.orderNumber,
-    casePhase: row.case.phase, location: row.line.originalLocation, physicalLocation: row.case.physicalLocation,
+    casePhase: row.case.phase, location: row.line.originalLocation,
+    physicalLocation: row.case.physicalLocation ?? (row.case.phase === "STAGED" ? normalizeConfigurationValues(row.configuration).SHORT_PICK_HOLD_LOCATION_NAME : null),
     originalLocation: row.line.originalLocation, discoveredLocation: row.line.discoveredLocation,
     retrievalLocation: row.line.discoveredLocation ?? row.line.originalLocation,
     sku: row.line.sku, quantity: row.line.missingQuantity, retrievalState: row.line.retrievalState,
@@ -156,13 +159,7 @@ export async function assertReplenishmentCaseAccess(
  * retrieval holds regardless of the main line state.
  */
 function assertRetrievalPending(line: ReplenishmentLine) {
-  if (line.state === "RESOLVED" || line.state === "CANCELLED") {
-    throw new CaseApiError("RETRIEVAL_NOT_PENDING", "Line is not awaiting retrieval", 409);
-  }
-  if (line.retrievalState !== "PENDING" && line.retrievalState !== "IN_PROGRESS" && line.retrievalState !== "FAILED") {
-    throw new CaseApiError("RETRIEVAL_NOT_PENDING", "Line is not awaiting retrieval", 409);
-  }
-  if (line.state !== "FOUND" && line.replenishmentState !== "COMPLETED") {
+  if (!hasPendingRetrievalObligation(line)) {
     throw new CaseApiError("RETRIEVAL_NOT_PENDING", "Line is not awaiting retrieval", 409);
   }
 }
@@ -229,6 +226,27 @@ async function deriveCompletionOwner(
   const ownerId = await resolveRetrievalOwner(tx, { caseRecord: record, lineId: line.id, config });
   if (ownerId) return { ownerId, manualAssignment: false, reusedPreviousOwner: false };
   throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "No eligible retrieval owner is available for this phase; name one explicitly", 409);
+}
+
+export async function listRetrievalAssignees(auth: AuthContext, caseId: string, lineId: string, options: { page: number; pageSize: number }) {
+  if (!hasAuthPermission(auth, "ASSIGN_TROUBLESHOOTER") || !hasAuthPermission(auth, "VIEW_ALL_OPEN_CASES")) {
+    throw new CaseApiError("CASE_ACCESS_DENIED", "Cannot view retrieval assignees", 403);
+  }
+  const db = getDb();
+  const [record] = await db.select({ line: shortPickLines, phase: orderCases.phase }).from(shortPickLines)
+    .innerJoin(orderCases, eq(shortPickLines.caseId, orderCases.id))
+    .where(and(eq(orderCases.id, caseId), eq(shortPickLines.id, lineId))).limit(1);
+  if (!record) throw new CaseApiError("CASE_NOT_FOUND", "Line not found", 404);
+  if (record.phase !== "STAGED") throw new CaseApiError("CASE_NOT_OPEN", "Retrieval assignment requires a staged case", 409);
+  assertRetrievalPending(record.line);
+  const eligible = and(eq(users.status, "ACTIVE"), sql`${users.permissions} ? 'CONFIRM_RETRIEVAL'`);
+  const { page, pageSize } = options;
+  const [[count], people] = await Promise.all([
+    db.select({ total: sql<number>`count(*)::int` }).from(users).where(eligible),
+    db.select({ id: users.id, displayName: users.displayName }).from(users).where(eligible)
+      .orderBy(users.displayName, users.id).limit(pageSize).offset(paginationOffset(page, pageSize)),
+  ]);
+  return { users: people, ...paginationMeta(count?.total ?? 0, page, pageSize) };
 }
 
 export async function assignRetrieval(auth: AuthContext, caseId: string, lineId: string, userId: string) {

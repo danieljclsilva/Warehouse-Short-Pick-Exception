@@ -226,6 +226,7 @@ export function briefInstructionForLine(line: Omit<DeepLinkLine, "id"> & { id?: 
   switch (nextAction) {
     case "CLAIM_CHECK": return { key: "navInstructionClaimCheck", values: noOwner };
     case "COMPLETE_CHECK": return { key: "navInstructionCompleteCheck", values: ownerFor(line.actionOwnerName ?? line.checkerName) };
+    case "ASSIGN_RETRIEVAL": return { key: "badgeRetrievalUnassigned" };
     case "RETRIEVE": {
       const place = line.discoveredLocation ?? line.location ?? line.originalLocation ?? null;
       const fallback = line.pickerRetrieval === true ? noOwner : ownerFor(line.actionOwnerName ?? line.retrieverName);
@@ -245,6 +246,7 @@ export function briefInstructionForLine(line: Omit<DeepLinkLine, "id"> & { id?: 
 export function stepperStageForLine(line: { state?: string | null; displayStatus?: string | null; pickerRetrieval?: boolean | null }): "waiting" | "ready" | "done" {
   const status = (line.displayStatus ?? line.state ?? "").toUpperCase();
   if (status === "RESOLVED" || status === "RETRIEVED" || status === "CANCELLED") return "done";
+  if (status === "RETRIEVAL_UNASSIGNED") return "waiting";
   if (status === "FOUND" || status === "FOUND_AT_ORIGINAL" || status === "WAITING_RETRIEVAL" || status === "RETRIEVING" || line.pickerRetrieval === true) return "ready";
   if (status === "RETRIEVE" || status === "RETRIEVE_REQUESTED") return "ready";
   return "waiting";
@@ -1122,7 +1124,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
             ) : activeSection === "history" && allowedNavigation.some((item) => item.key === "history") ? (
               <CaseHistory locale={locale} tr={tr} onOpenCase={openHistoryCase} />
             ) : activeSection === "assignments" && allowedNavigation.some((item) => item.key === "assignments") ? (
-              <CheckWorkflow locale={locale} tr={tr} canViewAvailable={user.permissions.includes("VIEW_AVAILABLE_CHECKS") || user.permissions.includes("ASSIGN_CHECK")} canClaim={user.permissions.includes("CLAIM_CHECK")} canComplete={user.permissions.includes("COMPLETE_CHECK")} canAssign={user.permissions.includes("ASSIGN_CHECK")} canReassign={user.permissions.includes("REASSIGN_CHECK")} canRetrieve={user.permissions.includes("CONFIRM_RETRIEVAL")} canMessage={user.permissions.includes("ADD_CASE_MESSAGE")} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} canViewAllOpenCases={user.permissions.includes("VIEW_ALL_OPEN_CASES")} focusedCaseId={liveFocus?.section === "assignments" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "assignments" ? liveFocus.nonce : 0} focusedLineId={liveFocus?.section === "assignments" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
+              <CheckWorkflow userId={user.id} locale={locale} tr={tr} canViewAvailable={user.permissions.includes("VIEW_AVAILABLE_CHECKS") || user.permissions.includes("ASSIGN_CHECK")} canClaim={user.permissions.includes("CLAIM_CHECK")} canComplete={user.permissions.includes("COMPLETE_CHECK")} canAssign={user.permissions.includes("ASSIGN_CHECK")} canReassign={user.permissions.includes("REASSIGN_CHECK")} canRetrieve={user.permissions.includes("CONFIRM_RETRIEVAL")} canRetrieveForOthers={user.permissions.includes("RETRIEVE_FOR_OTHER_PICKER")} canMessage={user.permissions.includes("ADD_CASE_MESSAGE")} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} canViewAllOpenCases={user.permissions.includes("VIEW_ALL_OPEN_CASES")} focusedCaseId={liveFocus?.section === "assignments" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "assignments" ? liveFocus.nonce : 0} focusedLineId={liveFocus?.section === "assignments" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
             ) : canCreateInvites && activeSection === "invitations" ? (
               <>
                 <div className="content-heading"><div><h1>{tr("inviteManagementTitle")}</h1><p>{tr("inviteManagementDescription")}</p></div></div>

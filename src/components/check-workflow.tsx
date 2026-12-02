@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale, MessageKey } from "@/i18n/messages";
 import { LiveRefreshStatus } from "@/components/live-refresh-status";
 import { ScanInput } from "@/components/scan-input";
+import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import { PaginationControls } from "@/components/pagination-controls";
 import type { CaseTimelineEvent, CaseTimelineMessage } from "@/components/case-timeline";
@@ -38,12 +39,13 @@ type CaseDetail = {
   id: string; orderNumber: string; phase: string; physicalState: string; physicalLocation: string | null;
   createdAt?: string; resolvedAt?: string | null; workingHours?: WorkingHours; responsibleName?: string | null; responsibleIdentifier?: string | null; source?: string; missingCount?: number;
   lines: Array<{ id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation: string | null; retrievalState?: string | null; retrievalResponsibleUserId?: string | null; retrievalResponsibleName?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null; replenishmentActorName?: string | null; responsibleName: string | null; reporterName?: string | null; reporterIdentifier?: string | null }>;
-  checks: Array<{ id: string; shortPickLineId: string; status: string; completionCode: string | null; completedAt: string | null; assigneeName: string | null }>;
+  checks: Array<{ id: string; shortPickLineId: string; status: string; assignedToUserId?: string | null; claimedByUserId?: string | null }>;
   events: Array<{ id: string; eventType: string; actorName: string | null; createdAt: string; completionCode?: string | null; discoveredLocation?: string | null; originalLocation?: string | null; taskId?: string | null; resultMessage?: string | null }>;
   eventsPagination?: { total: number; page: number; pageSize: number; totalPages: number } | null;
   messages: CaseTimelineMessage[];
 };
 type Props = {
+  userId: string;
   locale: Locale;
   tr: (key: MessageKey, values?: Record<string, string>) => string;
   canViewAvailable: boolean;
@@ -52,6 +54,7 @@ type Props = {
   canAssign: boolean;
   canReassign: boolean;
   canRetrieve: boolean;
+  canRetrieveForOthers?: boolean;
   canMessage: boolean;
   canRecordReplenishment?: boolean;
   canReportLocation?: boolean;
@@ -121,7 +124,7 @@ function CheckSectionPager({ tr, page, meta, onPage }: {
   );
 }
 
-export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canComplete, canAssign, canReassign, canRetrieve, canMessage, canRecordReplenishment = false, canReportLocation = false, canViewAllOpenCases = false, focusedCaseId, focusedLineId = null, focusedNonce, onFocusConsumed, onFocusedClose }: Props) {
+export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, canComplete, canAssign, canReassign, canRetrieve, canRetrieveForOthers = false, canMessage, canRecordReplenishment = false, canReportLocation = false, canViewAllOpenCases = false, focusedCaseId, focusedLineId = null, focusedNonce, onFocusConsumed, onFocusedClose }: Props) {
   const [available, setAvailable] = useState<Check[]>([]);
   const [mine, setMine] = useState<Check[]>([]);
   const [active, setActive] = useState<Check[]>([]);
@@ -220,22 +223,35 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       setLoading(false);
     }
   }, [canViewAvailable, canComplete, canReassign, canRetrieve, canAssign, tr, loadSection, loadRetrievals]);
+  const closeDetail = useCallback(() => {
+    setCompletionTaskId("");
+    setDetail(null);
+    setReportLocationLineId(null);
+    setReportLocationValue("");
+    onFocusedClose?.();
+  }, [onFocusedClose]);
   const refreshLiveData = useCallback(async () => {
     if (!await load()) throw new Error("refresh failed");
     if (detail) {
       const timelinePage = detailTimelineRef.current[detail.id] ?? 1;
       const response = await fetch(`/api/cases/${encodeURIComponent(detail.id)}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
+      if (response.status === 403) {
+        setDetail((current) => current?.id === detail.id ? null : current);
+        return;
+      }
       const body = await readJson(response);
       if (!response.ok || !body.case) throw new Error("refresh failed");
-      setDetail(withReplenishmentProjection(body.case as CaseDetail));
+      const updated = withReplenishmentProjection(body.case);
+      setDetail((current) => current?.id === detail.id ? updated : current);
     }
   }, [detail, load]);
   const liveState = useLiveRefresh(refreshLiveData);
 
-  const openDetails = useCallback(async (caseId: string, timelinePage = 1) => {
+  const openDetails = useCallback(async (caseId: string, timelinePage = 1, onAccessLost?: () => void) => {
     setError("");
     try {
       const response = await fetch(`/api/cases/${caseId}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
+      if (response.status === 403 && onAccessLost) { onAccessLost(); return; }
       const body = await readJson(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
       setDetailTimelinePages((current) => ({ ...current, [caseId]: timelinePage }));
@@ -264,7 +280,6 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
     detailRef.current?.focus({ preventScroll: true });
   }, [detail, focusedCaseId, focusedLineId]);
   useEffect(() => { if (!detail) scrolledDetailId.current = null; }, [detail]);
-  const closeDetail = () => { setDetail(null); setReportLocationLineId(null); setReportLocationValue(""); onFocusedClose?.(); };
 
   const mutate = async (id: string, path: string, method: "POST" | "PATCH", body?: unknown) => {
     setBusyId(id);
@@ -279,7 +294,7 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       setDiscoveredLocation("");
       setResultMessage("");
       await load();
-      if (detail) await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1);
+      if (detail) await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1, closeDetail);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : tr("checkActionFailed"));
@@ -296,6 +311,17 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       {workers.map((worker) => <option key={worker.id} value={worker.id}>{worker.displayName}</option>)}
     </select>
   );
+  const renderCompletion = (taskId: string) => completionTaskId === taskId ? (
+        <form className="check-complete-form" onSubmit={(event) => { event.preventDefault(); void mutate(taskId, `/api/checks/${taskId}/complete`, "POST", { code: completionCode, ...(completionCode === "FOUND" ? { discoveredLocation } : {}), ...(resultMessage.trim() ? { message: resultMessage.trim() } : {}) }); }}>
+          <label className="form-field"><span>{tr("completionResult")}</span><select value={completionCode} onChange={(event) => setCompletionCode(event.target.value as typeof completionCode)}>
+            <option value="FOUND">{tr("foundResult")}</option><option value="FOUND_AT_ORIGINAL">{tr("foundAtOriginalOption")}</option><option value="NOT_FOUND">{tr("notFoundResult")}</option><option value="WRONG_LOCATION">{tr("wrongLocationResult")}</option><option value="OTHER">{tr("otherResult")}</option>
+          </select></label>
+          {completionCode === "FOUND" && <label className="form-field"><span>{tr("newLocation")}</span><ScanInput required autoCapitalize="characters" value={discoveredLocation} onChange={setDiscoveredLocation} tr={tr} scanKind="location" fieldLabel={tr("newLocation")} /></label>}
+          <label className="form-field"><span>{tr("checkResultMessageLabel")}</span><input type="text" value={resultMessage} onChange={(event) => setResultMessage(event.target.value)} maxLength={500} placeholder={tr("checkResultMessagePlaceholder")} /></label>
+          <div className="check-card-actions"><button type="button" className="secondary-button" onClick={() => setCompletionTaskId("")}>{tr("cancel")}</button><button type="submit" className="primary-button" disabled={Boolean(busyId)}>{tr("completeCheck")}</button></div>
+        </form>
+      ) : <button type="button" className="primary-button" disabled={Boolean(busyId)} onClick={() => { setCompletionTaskId(taskId); setCompletionCode("FOUND"); setDiscoveredLocation(""); setResultMessage(""); }}>{tr("completeCheck")}</button>;
+
   const checkCard = (check: Check, mode: "available" | "mine" | "active") => {
     const canOpenCase = mode !== "available" || canViewAllOpenCases;
     const elapsedBase = check.assignedAt ?? check.claimedAt ?? check.startedAt ?? check.createdAt;
@@ -309,23 +335,14 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       {mode === "available" && canClaim && <button type="button" className="primary-button" disabled={Boolean(busyId)} onClick={() => void mutate(check.id, `/api/checks/${check.id}/claim`, "POST")}>{tr("claimCheck")}</button>}
       {mode === "available" && canAssign && <div className="check-assign-row">{workerSelect(check.id)}<button type="button" className="secondary-button" disabled={Boolean(busyId) || !selectedWorkers[check.id]} onClick={() => void mutate(check.id, `/api/checks/${check.id}/assign`, "PATCH", { userId: selectedWorkers[check.id] })}>{tr("assignCheck")}</button></div>}
       {mode === "active" && canReassign && <div className="check-assign-row">{workerSelect(check.id)}<button type="button" className="secondary-button" disabled={Boolean(busyId) || !selectedWorkers[check.id]} onClick={() => void mutate(check.id, `/api/checks/${check.id}/assign`, "PATCH", { userId: selectedWorkers[check.id] })}>{tr("reassignCheck")}</button></div>}
-      {mode === "mine" && canComplete && (completionTaskId === check.id ? (
-        <form className="check-complete-form" onSubmit={(event) => { event.preventDefault(); void mutate(check.id, `/api/checks/${check.id}/complete`, "POST", { code: completionCode, ...(completionCode === "FOUND" ? { discoveredLocation } : {}), ...(resultMessage.trim() ? { message: resultMessage.trim() } : {}) }); }}>
-          <label className="form-field"><span>{tr("completionResult")}</span><select value={completionCode} onChange={(event) => setCompletionCode(event.target.value as typeof completionCode)}>
-            <option value="FOUND">{tr("foundResult")}</option><option value="FOUND_AT_ORIGINAL">{tr("foundAtOriginalOption")}</option><option value="NOT_FOUND">{tr("notFoundResult")}</option><option value="WRONG_LOCATION">{tr("wrongLocationResult")}</option><option value="OTHER">{tr("otherResult")}</option>
-          </select></label>
-          {completionCode === "FOUND" && <label className="form-field"><span>{tr("newLocation")}</span><ScanInput required autoCapitalize="characters" value={discoveredLocation} onChange={setDiscoveredLocation} tr={tr} scanKind="location" fieldLabel={tr("newLocation")} /></label>}
-          <label className="form-field"><span>{tr("checkResultMessageLabel")}</span><input type="text" value={resultMessage} onChange={(event) => setResultMessage(event.target.value)} maxLength={500} placeholder={tr("checkResultMessagePlaceholder")} /></label>
-          <div className="check-card-actions"><button type="button" className="secondary-button" onClick={() => setCompletionTaskId("")}>{tr("cancel")}</button><button type="submit" className="primary-button" disabled={Boolean(busyId)}>{tr("completeCheck")}</button></div>
-        </form>
-      ) : <button type="button" className="primary-button" onClick={() => { setCompletionTaskId(check.id); setCompletionCode("FOUND"); setDiscoveredLocation(""); setResultMessage(""); }}>{tr("completeCheck")}</button>)}
+      {mode === "mine" && canComplete && renderCompletion(check.id)}
     </article>;
   };
 
   if (detail) return <div className="check-workflow">
     {error && <p className="case-alert" role="alert">{error}</p>}
     {notice && <p className="check-notice" role="status">{notice}</p>}
-    <button className="case-back-button" type="button" onClick={closeDetail}>‹ {tr("backToAssignments")}</button>
+    <button className="case-back-button" type="button" disabled={Boolean(busyId)} onClick={closeDetail}>‹ {tr("backToAssignments")}</button>
     <CaseDetailView
       panelRef={detailRef}
       id="check-case-detail"
@@ -336,7 +353,7 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       orderNumber={detail.orderNumber}
       errorLog={{ caseId: detail.id, items: detail.lines.map((line) => ({ location: line.location, sku: line.sku })) }}
       phaseLabel={detail.phase === "CLOSED" ? tr("caseClosed") : detail.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}
-      headingActions={<span className="case-badges"><CaseStatusBadge status={aggregateCaseDisplayStatus(detail.phase, detail.lines)} tr={tr} /><span className="case-phase">{detail.phase === "CLOSED" ? tr("caseClosed") : detail.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span>}
+      headingActions={<span className="case-badges"><CaseStatusBadge status={aggregateCaseDisplayStatus(detail.phase, detail.lines, rawProjections(detail))} tr={tr} /><span className="case-phase">{detail.phase === "CLOSED" ? tr("caseClosed") : detail.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span>}
       summary={<>
         {detail.physicalLocation ? <p className="case-physical-state">{detail.physicalLocation}</p> : null}
         <CaseSummaryCard tr={tr} responsibleName={detail.responsibleName} responsibleIdentifier={detail.responsibleIdentifier} source={detail.source} missingCount={detail.missingCount} elapsedTime={formatCaseElapsedTime(detail.createdAt, detail.resolvedAt ?? null, detail.workingHours)} />
@@ -344,20 +361,30 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
       linesClassName="check-detail-lines"
       showLinesHeading
       lines={detail.lines.map((line) => {
-        const reportable = canReportLocation && detail.phase !== "CLOSED" && !["RESOLVED", "CANCELLED"].includes(line.state);
+        const open = detail.phase !== "CLOSED";
+        const pendingRetrieval = hasPendingRetrievalObligation(line);
+        const ownCheck = canComplete && open && line.state === "CHECKING"
+          && !(line.replenishmentState === "COMPLETED" && pendingRetrieval)
+          ? detail.checks.find((task) => task.shortPickLineId === line.id
+            && (task.status === "CLAIMED" || task.status === "ASSIGNED")
+            && (task.assignedToUserId ?? task.claimedByUserId) === userId)
+          : undefined;
+        const canRetrieveLine = canRetrieve && pendingRetrieval
+          && (line.retrievalResponsibleUserId === userId || (canViewAllOpenCases && canRetrieveForOthers));
+        const reportable = canReportLocation && open && !["RESOLVED", "CANCELLED"].includes(line.state);
         const submitReportLocation = (lineId: string) => { void (async () => { setBusyId(lineId); setError(""); setNotice(""); try { const response = await fetch(`/api/cases/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(lineId)}/discovered-location`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ location: reportLocationValue.trim().toUpperCase() }), cache: "no-store" }); if (!response.ok) throw new Error(tr("reportLocationFailed")); setReportLocationLineId(null); setReportLocationValue(""); await load(); await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("reportLocationSaved")); } catch { setError(tr("reportLocationFailed")); } finally { setBusyId(""); } })(); };
         return <span key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined} className="check-detail-line-anchor"><SharedCaseLineCard tr={tr} caseId={detail.id} casePhase={detail.phase} line={line} projections={new Map((rawProjections(detail) ?? []).map((entry) => [entry.lineId, { lineId: entry.lineId, displayStatus: entry.displayStatus ?? line.displayStatus ?? line.state, replenishment: (entry.replenishment ?? null) as { state: string; note: string | null; actorName: string | null } | null, nextActionCode: entry.nextActionCode ?? null, actionOwnerName: entry.actionOwnerName ?? null, blockingReasonCode: entry.blockingReasonCode ?? null }]))}
-          actions={{ canRecordReplenishment, canRetrieve, canReportLocation, canRequestCheck: canAssign, busyId,
+          actions={{ canRecordReplenishment, canRetrieve: canRetrieveLine, canReportLocation, canRequestCheck: canAssign, busyId,
             onSaved: async () => { await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("replenishmentSaved")); },
             onRetrieve: (lineId, result) => { void mutate(lineId, `/api/cases/${detail.id}/lines/${lineId}/retrieve`, "POST", { result }); },
             onRequestCheck: (lineId) => { void mutate(lineId, `/api/cases/${detail.id}/lines/${lineId}/checks`, "POST", {}).then((saved) => { if (saved) setNotice(tr("requestCheckSaved")); }); },
-            reportForm: (lineId) => (reportable ? (reportLocationLineId === line.id ? <SharedInlineLocationForm tr={tr} placeholder={tr("reportLocationPlaceholder")} value={reportLocationValue} onChange={setReportLocationValue} onSubmit={() => submitReportLocation(lineId)} /> : <button type="button" className="secondary-button" onClick={() => { setReportLocationLineId(line.id); setReportLocationValue(""); }}>{tr("reportLocationAction")}</button>) : null) }} /></span>;
+            reportForm: (lineId) => (reportable ? (reportLocationLineId === line.id ? <SharedInlineLocationForm tr={tr} placeholder={tr("reportLocationPlaceholder")} value={reportLocationValue} onChange={setReportLocationValue} onSubmit={() => submitReportLocation(lineId)} /> : <button type="button" className="secondary-button" onClick={() => { setReportLocationLineId(line.id); setReportLocationValue(""); }}>{tr("reportLocationAction")}</button>) : null) }} />{ownCheck ? renderCompletion(ownCheck.id) : null}</span>;
       })}
       events={detail.events as CaseTimelineEvent[]}
       messages={detail.messages}
       formatTimestamp={(value) => new Date(value).toLocaleString(locale)}
       timelinePagination={detail.eventsPagination && detail.eventsPagination.totalPages > 1 ? <PaginationControls tr={tr} variant="more" meta={detail.eventsPagination} loading={Boolean(busyId)} onPage={(next) => void openDetails(detail.id, next)} /> : null}
-      messageComposer={canMessage ? <form className="case-message-form" onSubmit={async (event) => { event.preventDefault(); if (!message.trim()) return; const saved = await mutate(detail.id, `/api/cases/${detail.id}/messages`, "POST", { message: message.trim() }); if (saved) setMessage(""); }}><label className="form-field"><span>{tr("caseMessageLabel")}</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} rows={3} required /></label><button className="primary-button" type="submit" disabled={Boolean(busyId)}>{tr("sendCaseMessage")}</button></form> : null}
+      messageComposer={canMessage && detail.phase !== "CLOSED" ? <form className="case-message-form" onSubmit={async (event) => { event.preventDefault(); if (!message.trim()) return; const saved = await mutate(detail.id, `/api/cases/${detail.id}/messages`, "POST", { message: message.trim() }); if (saved) setMessage(""); }}><label className="form-field"><span>{tr("caseMessageLabel")}</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} rows={3} required /></label><button className="primary-button" type="submit" disabled={Boolean(busyId)}>{tr("sendCaseMessage")}</button></form> : null}
     />
   </div>;
   return <div className="check-workflow">
