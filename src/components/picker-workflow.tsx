@@ -331,13 +331,20 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
         body: JSON.stringify({ orderNumber: normalized }),
       });
       const body = await readBody(response);
+      if (body.code === "OPEN_CASE_NOT_ACCESSIBLE") {
+        setError(tr("orderAlreadyReportedRestricted", { orderNumber: normalized }));
+        return;
+      }
       if (!response.ok) throw new Error(tr("caseLookupError"));
       if (body.kind === "OPEN" && body.case) {
         setActiveCase(withReplenishmentFolded(body.case));
-        await loadOpenCaseTabs();
         setPendingOrder("");
         setOrderNumber("");
+        setShowLineForm(false);
+        setDuplicateLine(null);
         setLocation(""); setSku(""); setQuantity(1);
+        setActionNotice(tr("existingOpenCaseFound", { orderNumber: body.case.orderNumber }));
+        await loadOpenCaseTabs();
       } else if (body.kind === "HISTORY") {
         setNormalizedOrder(body.normalizedOrderNumber || normalized);
         setHistory(body.history || []);
@@ -357,12 +364,20 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       body: JSON.stringify({ orderNumber: pendingOrder, confirmedHistoricalCaseIds, firstLine: { location, sku, quantity } }),
     });
     const body = await readBody(response);
-    if (response.status === 409 && body.code === "OPEN_CASE_EXISTS" && body.case) {
-      setActiveCase(body.case);
-      await loadOpenCaseTabs();
+    if (body.code === "OPEN_CASE_NOT_ACCESSIBLE") {
       setPendingOrder("");
+      setShowLineForm(false);
+      setError(tr("orderAlreadyReportedRestricted", { orderNumber: pendingOrder }));
+      return;
+    }
+    if (response.status === 409 && body.code === "OPEN_CASE_EXISTS" && body.case) {
+      setActiveCase(withReplenishmentFolded(body.case));
+      setPendingOrder("");
+      setOrderNumber("");
       setHistory([]);
       setShowLineForm(true);
+      setActionNotice(tr("existingOpenCaseFound", { orderNumber: body.case.orderNumber }));
+      await loadOpenCaseTabs();
       return;
     }
     if (response.status === 409 && body.code === "HISTORICAL_CONFIRMATION_REQUIRED") {

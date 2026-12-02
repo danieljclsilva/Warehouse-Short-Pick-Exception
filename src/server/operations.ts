@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { auditLog, caseEvents, caseMessages, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
-import { addLineSchema, CaseApiError, createCaseSchema, getCaseForUser, hasCurrentCaseResponsibility, normalizeOrderNumber, projectLines } from "@/server/cases";
+import { addLineSchema, CaseApiError, createCaseSchema, getCaseForUser, getExistingOrderCase, hasCurrentCaseResponsibility, normalizeOrderNumber, projectLines } from "@/server/cases";
 import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
@@ -182,7 +182,7 @@ export async function createManualCase(auth: AuthContext, input: z.infer<typeof 
       payload: { orderNumber, location: input.firstLine.location, sku: input.firstLine.sku, quantity: input.firstLine.quantity }, excludeUserId: auth.user.id });
     return { kind: "CREATED" as const, id: record!.id };
   });
-  if (result.kind === "OPEN_EXISTS") throw new CaseApiError("OPEN_CASE_EXISTS", "An open case already exists", 409, { case: await getCaseForUser(auth, result.id) });
+  if (result.kind === "OPEN_EXISTS") throw new CaseApiError("OPEN_CASE_EXISTS", "An open case already exists for this order", 409, { case: await getExistingOrderCase(auth, result.id) });
   if (result.kind === "HISTORY") throw new CaseApiError("HISTORICAL_CONFIRMATION_REQUIRED", "Confirm historical cases", 409, { history: result.history });
   return getCaseForUser(auth, result.id);
 }

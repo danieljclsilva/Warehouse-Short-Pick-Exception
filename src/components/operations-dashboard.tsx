@@ -82,6 +82,7 @@ type Worker = { id: string; displayName: string; role: string; status: string };
 type DashboardResponse = { metrics?: Metrics; attentionThresholdMinutes?: number; thresholds?: { warning?: number; attention?: number; critical?: number }; cases?: CaseSummary[]; recentClosedCases?: ClosedCaseSummary[]; closedPagination?: ClosedPageMeta };
 type HistoricalCase = { id: string; createdAt: string; phase: string };
 type CaseResponse = { case?: CaseSummary; history?: HistoricalCase[]; code?: string; users?: Worker[] };
+type OrderLookupResponse = CaseResponse & { kind?: "OPEN" | "NEW" | "HISTORY" };
 type Props = {
   tr: Translator;
   locale: string;
@@ -218,6 +219,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
 
   const [showManual, setShowManual] = useState(false);
   const [manualOrder, setManualOrder] = useState("");
+  const [checkedManualOrder, setCheckedManualOrder] = useState("");
   const [manualLocation, setManualLocation] = useState("");
   const [manualSku, setManualSku] = useState("");
   const [manualQuantity, setManualQuantity] = useState("1");
@@ -322,6 +324,14 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       .sort((a, b) => sortOrder === "NEWEST" ? Date.parse(b.createdAt) - Date.parse(a.createdAt) : sortOrder === "ORDER" ? a.orderNumber.localeCompare(b.orderNumber, undefined, { numeric: true }) : Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }, [cases, filterPhase, sortOrder, query]);
 
+  const selectCase = useCallback((record: CaseSummary, timelinePage = 1) => {
+    setTimelinePages((current) => ({ ...current, [record.id]: timelinePage }));
+    setSelected(record);
+    setReopenPhase(record.phase === "STAGED" ? "STAGED" : "PICKING");
+    setReopenResponsible("");
+    setMessageText("");
+  }, []);
+
   const loadCase = useCallback(async (caseId: string, timelinePage = 1) => {
     setBusy(true);
     setError("");
@@ -329,17 +339,13 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       const response = await fetch(`/api/cases/${caseId}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
-      setTimelinePages((current) => ({ ...current, [caseId]: timelinePage }));
-      setSelected(body.case);
-      setReopenPhase(body.case.phase === "STAGED" ? "STAGED" : "PICKING");
-      setReopenResponsible("");
-      setMessageText("");
+      selectCase(body.case, timelinePage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : tr("caseLoadError"));
     } finally {
       setBusy(false);
     }
-  }, [tr]);
+  }, [selectCase, tr]);
   const focusConsumedRef = useRef(0);
   const [focusOverlayNonce, setFocusOverlayNonce] = useState(0);
   const focusedLineRef = useRef<HTMLElement | null>(null);
@@ -361,20 +367,51 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     if (selected) await loadCase(selected.id, timelinePages[selected.id] ?? 1);
   };
 
+  const closeManualPanel = () => {
+    setShowManual(false);
+    setCheckedManualOrder("");
+    setHistoricalCases([]);
+    setConfirmHistory(false);
+  };
+  const openExistingManualCase = (record: CaseSummary) => {
+    closeManualPanel();
+    selectCase(record);
+    setNotice(tr("existingOpenCaseFound", { orderNumber: record.orderNumber }));
+  };
+
+  const manualOrderChecked = checkedManualOrder !== "" && checkedManualOrder === manualOrder.trim();
   const submitManual = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
-    const payload = {
-      orderNumber: manualOrder.trim(),
-      firstLine: { location: manualLocation.trim(), sku: manualSku.trim(), quantity: Number(manualQuantity) },
-      phase: manualPhase,
-      ...(manualPicker ? { originalPickerUserId: manualPicker } : {}),
-      ...(manualReason.trim() ? { reason: manualReason.trim() } : {}),
-      ...(historicalCases?.length && confirmHistory ? { confirmedHistoricalCaseIds: historicalCases.map((item) => item.id) } : {}),
-    };
+    const orderNumber = manualOrder.trim();
     try {
+      if (!manualOrderChecked) {
+        const response = await fetch("/api/cases/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderNumber }) });
+        const body = await readBody<OrderLookupResponse>(response);
+        if (body.code === "OPEN_CASE_NOT_ACCESSIBLE") {
+          setNotice(tr("orderAlreadyReportedRestricted", { orderNumber }));
+        } else if (response.ok && body.kind === "OPEN" && body.case) {
+          openExistingManualCase(body.case);
+        } else if (response.ok && (body.kind === "NEW" || body.kind === "HISTORY")) {
+          setHistoricalCases(body.history ?? []);
+          setConfirmHistory(false);
+          setCheckedManualOrder(orderNumber);
+        } else {
+          setError(tr("caseLookupError"));
+        }
+        return;
+      }
+      const payload = {
+        orderNumber,
+        firstLine: { location: manualLocation.trim(), sku: manualSku.trim(), quantity: Number(manualQuantity) },
+        phase: manualPhase,
+        ...(manualPicker ? { originalPickerUserId: manualPicker } : {}),
+        ...(manualReason.trim() ? { reason: manualReason.trim() } : {}),
+        ...(historicalCases?.length && confirmHistory ? { confirmedHistoricalCaseIds: historicalCases.map((item) => item.id) } : {}),
+      };
       const response = await fetch("/api/cases/manual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok) {
@@ -385,20 +422,23 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           return;
         }
         if (body.code === "OPEN_CASE_EXISTS" && body.case?.id) {
-          setShowManual(false);
-          setNotice(tr("manualOpenCaseExists"));
-          await loadCase(body.case.id);
+          openExistingManualCase(body.case);
+          return;
+        }
+        if (body.code === "OPEN_CASE_NOT_ACCESSIBLE") {
+          setCheckedManualOrder("");
+          setNotice(tr("orderAlreadyReportedRestricted", { orderNumber }));
           return;
         }
         throw new Error(body.code === "OPEN_CASE_EXISTS" ? tr("manualOpenCaseExists") : tr("manualCaseCreateFailed"));
       }
-      setShowManual(false);
-      setManualOrder(""); setManualLocation(""); setManualSku(""); setManualQuantity("1"); setManualPicker(""); setManualPhase("STAGED"); setManualReason(""); setHistoricalCases([]); setConfirmHistory(false);
+      closeManualPanel();
+      setManualOrder(""); setManualLocation(""); setManualSku(""); setManualQuantity("1"); setManualPicker(""); setManualPhase("STAGED"); setManualReason("");
       setNotice(tr("manualCaseCreated"));
       await fetchDashboard();
       if (body.case?.id) await loadCase(body.case.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("manualCaseCreateFailed"));
+      setError(cause instanceof Error ? cause.message : tr(manualOrderChecked ? "manualCaseCreateFailed" : "caseLookupError"));
     } finally {
       setBusy(false);
     }
@@ -452,25 +492,27 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   return <main className={styles.dashboard}>
     <header className={styles.heading}>
       <div><p className={styles.eyebrow}>{tr("operationsEyebrow")}</p><h1>{tr("operationsDashboard")}</h1><p>{tr("operationsDescription")}</p></div>
-      <div className={styles.headingActions}><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className={styles.refresh} onClick={() => void refreshSelected()} disabled={loading || busy}>{tr("refresh")}</button>{canCreateManual && <button type="button" className={styles.primary} onClick={() => { setShowManual((open) => !open); setError(""); }}>{showManual ? tr("cancel") : tr("createManualCase")}</button>}</div>
+      <div className={styles.headingActions}><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className={styles.refresh} onClick={() => void refreshSelected()} disabled={loading || busy}>{tr("refresh")}</button>{canCreateManual && <button type="button" className={styles.primary} disabled={busy} onClick={() => { if (showManual) closeManualPanel(); else setShowManual(true); setError(""); setNotice(""); }}>{showManual ? tr("cancel") : tr("createManualCase")}</button>}</div>
     </header>
-    {error && <p className={styles.alert} role="alert">{error}</p>}{notice && <p className={styles.notice} role="status">{notice}</p>}
+    {error && <p className={styles.alert} role="alert">{error}</p>}{notice && !selected && <p className={styles.notice} role="status">{notice}</p>}
     <section className={styles.metrics} aria-label={tr("operationsMetrics")}>
       {renderMetric("metricOpenCases", metrics.openCases, "toneBlue")}{renderMetric("metricOpenShortPicks", metrics.openShortPicks, "toneMint")}{renderMetric("metricChecking", metrics.checking, "toneAmber")}{renderMetric("metricStaged", metrics.staged, "toneLavender")}{renderMetric("metricOverThreshold", metrics.overThreshold, "toneRose")}{renderMetric("metricResolvedToday", metrics.resolvedToday, "toneGray")}
     </section>
     {showManual && canCreateManual && <section className={styles.manualPanel}>
-      <div className={styles.sectionTitle}><div><p className={styles.eyebrow}>{tr("manualCaseEyebrow")}</p><h2>{tr("createManualCase")}</h2></div><button className={styles.iconButton} type="button" aria-label={tr("closePanel")} onClick={() => setShowManual(false)}>×</button></div>
+      <div className={styles.sectionTitle}><div><p className={styles.eyebrow}>{tr("manualCaseEyebrow")}</p><h2>{tr("createManualCase")}</h2></div><button className={styles.iconButton} type="button" aria-label={tr("closePanel")} onClick={closeManualPanel} disabled={busy}>×</button></div>
       <p>{tr("manualCaseDescription")}</p>
       <form className={styles.manualForm} onSubmit={submitManual}>
-        <label><span>{tr("orderNumber")}</span><ScanInput inputMode="numeric" required value={manualOrder} onChange={setManualOrder} tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
-        <label><span>{tr("location")}</span><ScanInput required autoCapitalize="characters" value={manualLocation} onChange={setManualLocation} tr={tr} scanKind="location" fieldLabel={tr("location")} /></label>
-        <label><span>{tr("sku")}</span><ScanInput required autoCapitalize="characters" value={manualSku} onChange={setManualSku} tr={tr} scanKind="sku" fieldLabel={tr("sku")} /></label>
-        <label><span>{tr("missingQuantity")}</span><input required type="number" min="1" step="1" value={manualQuantity} onChange={(event) => setManualQuantity(event.target.value)} /></label>
-        <label><span>{tr("originalPickerOptional")}</span><select value={manualPicker} onChange={(event) => setManualPicker(event.target.value)}><option value="">{tr("noPickerSelected")}</option>{workers.filter((worker) => worker.role === "PICKER" || worker.role === "TROUBLESHOOTER").map((worker) => <option key={worker.id} value={worker.id}>{worker.displayName}</option>)}</select></label>
-        <label><span>{tr("manualStatusLabel")}</span><select value={manualPhase} onChange={(event) => setManualPhase(event.target.value as "PICKING" | "STAGED")}><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label>
-        <label className={styles.wide}><span>{tr("manualReasonOptional")}</span><textarea rows={2} maxLength={500} value={manualReason} onChange={(event) => setManualReason(event.target.value)} /></label>
-        {historicalCases?.length ? <div className={styles.historyConfirm} role="alert"><strong>{tr("manualHistoricalCasesTitle")}</strong><ul>{historicalCases.map((item) => <li key={item.id}>{manualOrder} · {item.phase === "CLOSED" ? tr("caseClosed") : item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")} · {formatDate(item.createdAt, locale)}</li>)}</ul><label className={styles.confirmCheck}><input type="checkbox" checked={confirmHistory} onChange={(event) => setConfirmHistory(event.target.checked)} /><span>{tr("manualHistoryAcknowledged")}</span></label></div> : null}
-        <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={() => { setShowManual(false); setConfirmHistory(false); setHistoricalCases([]); }}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (Boolean(historicalCases?.length) && !confirmHistory)}>{busy ? tr("saving") : tr("saveManualCase")}</button></div>
+        <label><span>{tr("orderNumber")}</span><ScanInput inputMode="numeric" pattern="[0-9]*" required disabled={busy} value={manualOrder} onChange={(value) => { setManualOrder(value); setCheckedManualOrder(""); setHistoricalCases([]); setConfirmHistory(false); setNotice(""); }} tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
+        {manualOrderChecked && <>
+          <label><span>{tr("location")}</span><ScanInput required autoCapitalize="characters" value={manualLocation} onChange={setManualLocation} tr={tr} scanKind="location" fieldLabel={tr("location")} /></label>
+          <label><span>{tr("sku")}</span><ScanInput required autoCapitalize="characters" value={manualSku} onChange={setManualSku} tr={tr} scanKind="sku" fieldLabel={tr("sku")} /></label>
+          <label><span>{tr("missingQuantity")}</span><input required type="number" min="1" step="1" value={manualQuantity} onChange={(event) => setManualQuantity(event.target.value)} /></label>
+          <label><span>{tr("originalPickerOptional")}</span><select value={manualPicker} onChange={(event) => setManualPicker(event.target.value)}><option value="">{tr("noPickerSelected")}</option>{workers.filter((worker) => worker.role === "PICKER" || worker.role === "TROUBLESHOOTER").map((worker) => <option key={worker.id} value={worker.id}>{worker.displayName}</option>)}</select></label>
+          <label><span>{tr("manualStatusLabel")}</span><select value={manualPhase} onChange={(event) => setManualPhase(event.target.value as "PICKING" | "STAGED")}><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label>
+          <label className={styles.wide}><span>{tr("manualReasonOptional")}</span><textarea rows={2} maxLength={500} value={manualReason} onChange={(event) => setManualReason(event.target.value)} /></label>
+          {historicalCases?.length ? <div className={styles.historyConfirm} role="alert"><strong>{tr("manualHistoricalCasesTitle")}</strong><ul>{historicalCases.map((item) => <li key={item.id}>{manualOrder} · {item.phase === "CLOSED" ? tr("caseClosed") : item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")} · {formatDate(item.createdAt, locale)}</li>)}</ul><label className={styles.confirmCheck}><input type="checkbox" checked={confirmHistory} onChange={(event) => setConfirmHistory(event.target.checked)} /><span>{tr("manualHistoryAcknowledged")}</span></label></div> : null}
+        </>}
+        <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={closeManualPanel} disabled={busy}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (manualOrderChecked && historicalCases.length > 0 && !confirmHistory)}>{manualOrderChecked ? tr(busy ? "saving" : "saveManualCase") : tr(busy ? "checkingOrder" : "findOrder")}</button></div>
       </form>
     </section>}
     <section className={styles.queue}>
@@ -521,6 +563,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
             <button className={styles.iconButton} type="button" aria-label={tr("closePanel")} onClick={() => { setSelected(null); setFocusOverlayNonce(0); onFocusedClose?.(); }}>×</button>
           </span>}
           summary={<>
+            {notice && <p className={styles.notice} role="status">{notice}</p>}
             {selected.phase === "CLOSED" ? <p className={styles.drawerSummary}>{tr("caseClosedOn", { date: formatDate(selected.resolvedAt || selected.createdAt, locale) })}</p> : null}
             <CaseSummaryCard tr={tr} responsibleName={selected.responsibleName} responsibleIdentifier={selected.responsibleIdentifier} source={selected.source} missingCount={selected.missingCount} elapsedTime={formatCaseElapsedTime(selected.createdAt, selected.resolvedAt ?? null, selected.workingHours)} />
           </>}

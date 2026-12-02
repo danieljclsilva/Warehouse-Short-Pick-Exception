@@ -303,10 +303,9 @@ export async function isRecordedCaseParticipant(
 export async function lookupOrder(auth: AuthContext, rawOrderNumber: string) {
   const orderNumber = normalizeOrderNumber(rawOrderNumber);
   const db = getDb();
-  const [open] = await db.select().from(orderCases).where(and(eq(orderCases.orderNumber, orderNumber), isOpen)).limit(1);
+  const [open] = await db.select({ id: orderCases.id }).from(orderCases).where(and(eq(orderCases.orderNumber, orderNumber), isOpen)).limit(1);
   if (open) {
-    if (!canReadCase(auth, open)) throw new CaseApiError("OPEN_CASE_NOT_ACCESSIBLE", "An open case exists for this order, but you cannot access it", 403);
-    return { kind: "OPEN" as const, case: await readCase(db, open.id, hasAuthPermission(auth, "VIEW_CASE_MESSAGES")) };
+    return { kind: "OPEN" as const, case: await getExistingOrderCase(auth, open.id) };
   }
   const history = await db.select({ id: orderCases.id, createdAt: orderCases.createdAt, phase: orderCases.phase })
     .from(orderCases).where(eq(orderCases.orderNumber, orderNumber)).orderBy(desc(orderCases.createdAt));
@@ -315,14 +314,25 @@ export async function lookupOrder(auth: AuthContext, rawOrderNumber: string) {
     : { kind: "NEW" as const, normalizedOrderNumber: orderNumber };
 }
 
+export async function getExistingOrderCase(auth: AuthContext, caseId: string) {
+  try {
+    return await getCaseForUser(auth, caseId);
+  } catch (error) {
+    if (error instanceof CaseApiError && error.code === "CASE_ACCESS_DENIED") {
+      throw new CaseApiError("OPEN_CASE_NOT_ACCESSIBLE", "An open case exists for this order, but you cannot access it", 403);
+    }
+    throw error;
+  }
+}
+
 export async function createCase(auth: AuthContext, rawOrderNumber: string, confirmedHistoricalCaseIds: string[], firstLine: z.infer<typeof createCaseSchema>["firstLine"]) {
   const orderNumber = normalizeOrderNumber(rawOrderNumber);
   const db = getDb();
   const result = await db.transaction(async (tx) => {
     // Serialize all create attempts for this normalized identifier; the partial unique index remains the final invariant.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`order-case:${orderNumber}`}))`);
-    const [open] = await tx.select().from(orderCases).where(and(eq(orderCases.orderNumber, orderNumber), isOpen)).limit(1);
-    if (open) return { kind: "OPEN_EXISTS" as const, caseId: open.id, accessible: canReadCase(auth, open) };
+    const [open] = await tx.select({ id: orderCases.id }).from(orderCases).where(and(eq(orderCases.orderNumber, orderNumber), isOpen)).limit(1);
+    if (open) return { kind: "OPEN_EXISTS" as const, caseId: open.id };
     const history = await tx.select({ id: orderCases.id, createdAt: orderCases.createdAt, phase: orderCases.phase })
       .from(orderCases).where(eq(orderCases.orderNumber, orderNumber)).orderBy(desc(orderCases.createdAt));
     const expectedIds = history.map((row) => row.id).sort();
@@ -345,8 +355,7 @@ export async function createCase(auth: AuthContext, rawOrderNumber: string, conf
     return { kind: "CREATED" as const, caseId: created!.id };
   });
   if (result.kind === "OPEN_EXISTS") {
-    if (!result.accessible) throw new CaseApiError("OPEN_CASE_NOT_ACCESSIBLE", "An open case exists for this order, but you cannot access it", 403);
-    throw new CaseApiError("OPEN_CASE_EXISTS", "An open case already exists for this order", 409, { case: await readCase(db, result.caseId, hasAuthPermission(auth, "VIEW_CASE_MESSAGES")) });
+    throw new CaseApiError("OPEN_CASE_EXISTS", "An open case already exists for this order", 409, { case: await getExistingOrderCase(auth, result.caseId) });
   }
   if (result.kind === "HISTORY_CONFIRMATION_REQUIRED") throw new CaseApiError("HISTORICAL_CONFIRMATION_REQUIRED", "Confirm the current historical cases before creating another case", 409, { history: result.history });
   return readCase(db, result.caseId, hasAuthPermission(auth, "VIEW_CASE_MESSAGES"));
