@@ -9,8 +9,10 @@ import type { WorkingHours } from "@/domain/working-hours";
 import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/components/case-detail-view";
 import { ErrorLogPrompt, ErrorLogReminderStrip, type ErrorLogPromptEntry } from "@/components/error-log-reminders";
 import { SharedCaseLineCard } from "@/components/case-line-card";
-import { PaginationControls } from "@/components/pagination-controls";
+import { PaginationControls, type PageMeta } from "@/components/pagination-controls";
+import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
 
+type RetrievalPage = PageMeta & { retrievals: RetrievalItem[] };
 type ShortPickLine = { id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation?: string | null; retrievalState?: string; retrievalResponsibleUserId?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null };
 type OrderCase = {
   id: string;
@@ -156,6 +158,10 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const [timelinePages, setTimelinePages] = useState<Record<string, number>>({});
   const [openCaseTabs, setOpenCaseTabs] = useState<OpenCaseTab[]>([]);
   const [openCasesLoading, setOpenCasesLoading] = useState(canViewOwnCases);
+  const [retrievalPage, setRetrievalPage] = useState<RetrievalPage | null>(null);
+  const [retrievalLoadFailed, setRetrievalLoadFailed] = useState(false);
+  const requestedRetrievalPage = useRef(1);
+  const retrievalRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [orderNumber, setOrderNumber] = useState("");
@@ -210,10 +216,37 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       const response = await fetch(`/api/cases/${encodeURIComponent(activeCaseId)}?page=${timelinePage}&pageSize=50`, { credentials: "same-origin", cache: "no-store" });
       const body = await readBody(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
-      setActiveCase(withReplenishmentFolded(body.case));
+      const updated = withReplenishmentFolded(body.case);
+      setActiveCase((current) => current?.id === activeCaseId ? updated : current);
     }
   }, [activeCaseId, timelinePages, tr]);
   useLiveRefresh(refreshLiveData, 5_000, Boolean(activeCase));
+
+  const loadRetrievals = useCallback(async (page: number) => {
+    requestedRetrievalPage.current = page;
+    const request = ++retrievalRequest.current;
+    const fetchPage = async (target: number) => {
+      const response = await fetch(`/api/retrievals?page=${target}&pageSize=20`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load retrievals");
+      return await response.json() as RetrievalPage;
+    };
+    try {
+      let data = await fetchPage(page);
+      if (request !== retrievalRequest.current) return;
+      if (page > data.totalPages) data = await fetchPage(data.totalPages);
+      if (request !== retrievalRequest.current) return;
+      requestedRetrievalPage.current = data.page;
+      setRetrievalPage(data);
+      setRetrievalLoadFailed(false);
+    } catch (cause) {
+      if (request !== retrievalRequest.current) return;
+      setRetrievalLoadFailed(true);
+      throw cause;
+    }
+  }, []);
+  const refreshRetrievals = useCallback(() => loadRetrievals(requestedRetrievalPage.current), [loadRetrievals]);
+  useLiveRefresh(refreshRetrievals, 5_000, canConfirmRetrieval);
+
   const prepareCase = (number: string, historicalIds: string[], preserveDraft = false) => {
     if (!preserveDraft) { setLocation(""); setSku(""); setQuantity(1); }
     setPendingOrder(number);
@@ -270,15 +303,24 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     finally { setBusy(false); setStageConfirm(false); }
   };
 
-  const confirmLineRetrieval = async (lineId: string, result: "RETRIEVED" | "FAILED") => {
-    if (!activeCase) return;
+  const confirmLineRetrieval = async (caseId: string, lineId: string, result: "RETRIEVED" | "FAILED") => {
+    if (busy) return;
     setBusy(true); setError(""); setActionNotice("");
     try {
-      const response = await fetch(`/api/cases/${activeCase.id}/lines/${lineId}/retrieve`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ result }) });
-      if (!response.ok) throw new Error(tr("checkActionFailed"));
-      await openCase(activeCase.id);
-      setActionNotice(tr("checkActionSaved"));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("checkActionFailed")); }
+      const response = await fetch(`/api/cases/${caseId}/lines/${lineId}/retrieve`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ result }) });
+      if (!response.ok) throw new Error(tr("caseActionFailed"));
+      setRetrievalPage((current) => current && {
+        ...current,
+        retrievals: result === "RETRIEVED"
+          ? current.retrievals.filter((item) => item.lineId !== lineId)
+          : current.retrievals.map((item) => item.lineId === lineId ? { ...item, retrievalState: result } : item),
+      });
+      setActionNotice(tr(result === "RETRIEVED" ? "event_RETRIEVAL_CONFIRMED" : "event_RETRIEVAL_FAILED"));
+      await Promise.allSettled([refreshRetrievals(), activeCaseId === caseId ? refreshLiveData() : Promise.resolve()]);
+    } catch {
+      setError(tr("caseActionFailed"));
+      await refreshRetrievals().catch(() => {});
+    }
     finally { setBusy(false); }
   };
 
@@ -476,6 +518,22 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
           <div className="warning-actions"><button type="button" className="secondary-button" onClick={() => { setHistory([]); setHistoryDraftOrder(""); setOrderNumber(""); setLocation(""); setSku(""); setQuantity(1); }} disabled={busy}>{tr("cancel")}</button><button type="button" className="primary-button" onClick={() => prepareCase(normalizedOrder, history.map((item) => item.id), historyDraftOrder === normalizedOrder)} disabled={busy}>{tr("createNewCase")}</button></div>
         </section>}
       </section>}
+      {canConfirmRetrieval && <section className="check-section" aria-labelledby="my-retrievals-title">
+        <h2 id="my-retrievals-title">{tr("myRetrievals")}</h2>
+        {retrievalLoadFailed && <p className="case-alert" role="alert">{tr("retrievalsLoadFailed")}</p>}
+        {retrievalPage ? <>
+          {retrievalPage.retrievals.length > 0 ? <div className="check-card-grid">
+            {retrievalPage.retrievals.map((item) => (
+              <RetrievalCard key={item.lineId} item={item} tr={tr} busy={busy || retrievalLoadFailed}
+                onOpenCase={() => void openCase(item.caseId)}
+                onRetrieve={(result) => void confirmLineRetrieval(item.caseId, item.lineId, result)} />
+            ))}
+          </div> : <p className="check-empty">{tr("noRetrievals")}</p>}
+          <PaginationControls tr={tr} meta={retrievalPage} loading={busy} onPage={(page) => {
+            void loadRetrievals(page).catch(() => {});
+          }} />
+        </> : !retrievalLoadFailed && <p>{tr("loading")}</p>}
+      </section>}
       {canViewOwnCases && <section className="picker-open-cases" aria-labelledby="my-open-cases-title">
         <div className="invite-list-heading"><h2 id="my-open-cases-title">{tr("myOpenCases")}</h2><button className="refresh-cases-button" type="button" onClick={() => void loadOpenCaseTabs()} disabled={openCasesLoading}>{tr("refresh")}</button></div>
         {openCasesLoading ? <p className="case-list-empty" aria-live="polite">{tr("loadingCases")}</p> : openCaseTabs.length ? <div className="case-order-tabs" role="group" aria-label={tr("myOpenCases")}>
@@ -514,7 +572,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                   canReportLocation: Boolean(canReportLocationLine),
                   busyId: busy ? activeCase?.id ?? "busy" : "",
                   onSaved: async () => { if (activeCase) await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); },
-                  onRetrieve: (_lineId, result) => void confirmLineRetrieval(line.id, result),
+                  onRetrieve: (lineId, result) => void confirmLineRetrieval(displayCase.id, lineId, result),
                   reportForm: (lineId) => canReportLocationLine && activeCase ? <LocationReportForm tr={tr} caseId={activeCase.id} lineId={lineId} onReported={async () => { await openCase(activeCase.id); setActionNotice(tr("reportLocationSaved" as MessageKey)); }} /> : null,
                 }}
               /></span>;

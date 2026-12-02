@@ -482,7 +482,7 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
     const isPhotoApproval = notification.type === "PROFILE_PHOTO_APPROVAL_REQUIRED";
     const detailParts = [
       payloadText(payload, "orderNumber", "order_number"),
-      payloadText(payload, "location", "discoveredLocation", "discovered_location"),
+      payloadText(payload, "retrievalLocation", "discoveredLocation", "discovered_location", "location", "originalLocation"),
       payloadText(payload, "actorName", "actor_name", "responsibleName", "responsible_name"),
       isPhotoApproval ? payloadText(payload, "photoOwnerDisplayName", "photoOwnerName", "displayName") : "",
     ].filter(Boolean);

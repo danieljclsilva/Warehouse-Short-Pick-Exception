@@ -12,6 +12,7 @@ import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/compon
 import { SharedCaseLineCard, SharedInlineLocationForm } from "@/components/case-line-card";
 import { CaseStatusBadge } from "@/components/case-status-badge";
 import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
+import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
 
 type Check = {
   id: string;
@@ -31,16 +32,6 @@ type Check = {
   claimedAt: string | null;
   startedAt: string | null;
   createdAt: string | null;
-};
-type Retrieval = {
-  caseId: string;
-  lineId: string;
-  orderNumber: string;
-  location: string;
-  discoveredLocation: string | null;
-  sku: string;
-  quantity: number;
-  retrievalState: string;
 };
 type Worker = { id: string; displayName: string; status: string; permissions: string[] };
 type CaseDetail = {
@@ -74,7 +65,7 @@ type Props = {
 
 async function readJson(response: Response) {
   return (await response.json().catch(() => ({}))) as {
-    code?: string; checks?: Check[]; items?: Check[]; retrievals?: Retrieval[]; users?: Worker[]; case?: CaseDetail;
+    code?: string; checks?: Check[]; items?: Check[]; retrievals?: RetrievalItem[]; users?: Worker[]; case?: CaseDetail;
     nextCursor?: string | null; total?: number; page?: number; pageSize?: number; totalPages?: number;
   };
 }
@@ -134,7 +125,7 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
   const [available, setAvailable] = useState<Check[]>([]);
   const [mine, setMine] = useState<Check[]>([]);
   const [active, setActive] = useState<Check[]>([]);
-  const [retrievals, setRetrievals] = useState<Retrieval[]>([]);
+  const [retrievals, setRetrievals] = useState<RetrievalItem[]>([]);
   const [availableMeta, setAvailableMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
   const [mineMeta, setMineMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
   const [activeMeta, setActiveMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
@@ -199,7 +190,7 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
   }, [tr]);
   const loadRetrievals = useCallback(async (nextPage = 1) => {
     const response = await fetch(`/api/retrievals?page=${nextPage}&pageSize=20`, { cache: "no-store" });
-    const body = await readJson(response) as { retrievals?: Retrieval[]; total?: number; page?: number; pageSize?: number; totalPages?: number };
+    const body = await readJson(response);
     if (!response.ok) throw new Error(tr("checkActionFailed"));
     setRetrievals(body.retrievals || []);
     setRetrievalMeta({
@@ -374,13 +365,11 @@ export function CheckWorkflow({ locale, tr, canViewAvailable, canClaim, canCompl
     {error && <p className="case-alert" role="alert">{error}</p>}
     {notice && <p className="check-notice" role="status">{notice}</p>}
     {canComplete && <section className="check-section"><h2>{tr("myAssignedChecks")}</h2>{loading ? <p>{tr("loading")}</p> : mine.length ? <><div className="check-card-grid">{mine.map((check) => checkCard(check, "mine"))}</div><CheckSectionPager tr={tr} page={checkPages.mine} meta={mineMeta} onPage={(next) => void loadSection("mine", next)} /></> : <p className="check-empty">{tr("noAssignedChecks")}</p>}</section>}
-    {canRetrieve && <section className="check-section"><h2>{tr("myRetrievals")}</h2>{loading ? <p>{tr("loading")}</p> : retrievals.length ? <><div className="check-card-grid">{retrievals.map((item) => <article className="check-card" key={item.lineId}>
-      <div className="check-card-head"><strong>{tr("orderLabel")} {item.orderNumber}</strong><span>{item.retrievalState === "FAILED" ? tr("retrievalFailed") : tr("retrievalPending")}</span></div>
-      <p className="check-card-item"><strong>{item.discoveredLocation || item.location}</strong><span>{item.sku} ×{item.quantity}</span></p>
-      <button className="check-detail-button" type="button" onClick={() => void openDetails(item.caseId)}>{tr("openCase")}</button>
-      <div className="check-card-actions"><button className="secondary-button" type="button" disabled={Boolean(busyId)} onClick={() => void mutate(item.lineId, `/api/cases/${item.caseId}/lines/${item.lineId}/retrieve`, "POST", { result: "FAILED" })}>{tr("reportRetrievalFailed")}</button>
-      <button className="primary-button" type="button" disabled={Boolean(busyId)} onClick={() => void mutate(item.lineId, `/api/cases/${item.caseId}/lines/${item.lineId}/retrieve`, "POST", { result: "RETRIEVED" })}>{tr("confirmRetrieved")}</button></div>
-    </article>)}</div><PaginationControls tr={tr} meta={retrievalMeta} loading={loading} onPage={(next) => void loadRetrievals(next)} /></> : <p className="check-empty">{tr("noRetrievals")}</p>}</section>}
+    {canRetrieve && <section className="check-section"><h2>{tr("myRetrievals")}</h2>{loading ? <p>{tr("loading")}</p> : retrievals.length ? <><div className="check-card-grid">{retrievals.map((item) => (
+      <RetrievalCard key={item.lineId} item={item} tr={tr} busy={Boolean(busyId)}
+        onOpenCase={() => void openDetails(item.caseId)}
+        onRetrieve={(result) => void mutate(item.lineId, `/api/cases/${item.caseId}/lines/${item.lineId}/retrieve`, "POST", { result })} />
+    ))}</div><PaginationControls tr={tr} meta={retrievalMeta} loading={loading} onPage={(next) => void loadRetrievals(next)} /></> : <p className="check-empty">{tr("noRetrievals")}</p>}</section>}
     {canViewAvailable && <section className="check-section"><h2>{tr("availableChecks")}</h2>{loading ? <p>{tr("loading")}</p> : available.length ? <><div className="check-card-grid">{available.map((check) => checkCard(check, "available"))}</div><CheckSectionPager tr={tr} page={checkPages.available} meta={availableMeta} onPage={(next) => void loadSection("available", next)} /></> : <p className="check-empty">{tr("noAvailableChecks")}</p>}</section>}
     {canReassign && <section className="check-section"><h2>{tr("activeChecks")}</h2>{loading ? <p>{tr("loading")}</p> : active.length ? <><div className="check-card-grid">{active.map((check) => checkCard(check, "active"))}</div><CheckSectionPager tr={tr} page={checkPages.active} meta={activeMeta} onPage={(next) => void loadSection("active", next)} /></> : <p className="check-empty">{tr("noActiveChecks")}</p>}</section>}
   </div>;
