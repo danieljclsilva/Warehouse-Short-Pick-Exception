@@ -216,6 +216,10 @@ export async function resolveRetrievalOwner(tx: RetrievalTx, args: ResolveRetrie
 /** Marker written by assignRetrieval so rederive can preserve explicit manager assignments. */
 export const MANUAL_RETRIEVAL_ASSIGNMENT_SOURCE = "MANUAL_RETRIEVAL_ASSIGNMENT";
 
+export function retrievalAssignmentEventType(ownerId: string | null) {
+  return ownerId ? "RETRIEVAL_ASSIGNED" : "RETRIEVAL_UNASSIGNED";
+}
+
 export interface RerouteArgs {
   /** Persisted case row AFTER the caller's phase change, under the case-row lock. */
   caseRecord: CaseRoutingRef;
@@ -262,7 +266,7 @@ export async function rerouteCaseRetrievals(tx: RetrievalTx, args: RerouteArgs):
       const [lastAssignment] = await tx.select({ details: caseEvents.details }).from(caseEvents).where(and(
         eq(caseEvents.caseId, args.caseRecord.id),
         eq(caseEvents.shortPickLineId, line.id),
-        eq(caseEvents.eventType, "RETRIEVAL_ASSIGNED"),
+        inArray(caseEvents.eventType, ["RETRIEVAL_ASSIGNED", "RETRIEVAL_UNASSIGNED"]),
       )).orderBy(desc(caseEvents.createdAt), desc(caseEvents.id)).limit(1);
       const marker: unknown = lastAssignment?.details;
       if (marker && typeof marker === "object" && !Array.isArray(marker) && "source" in marker
@@ -280,12 +284,13 @@ export async function rerouteCaseRetrievals(tx: RetrievalTx, args: RerouteArgs):
       retrievalResponsibleUserId: ownerId, currentResponsibleUserId: ownerId,
       updatedAt: now, version: sql`${shortPickLines.version} + 1`,
     }).where(eq(shortPickLines.id, line.id));
+    const eventType = retrievalAssignmentEventType(ownerId);
     await tx.insert(caseEvents).values({
-      caseId: args.caseRecord.id, shortPickLineId: line.id, actorUserId: args.actorUserId, eventType: "RETRIEVAL_ASSIGNED",
+      caseId: args.caseRecord.id, shortPickLineId: line.id, actorUserId: args.actorUserId, eventType,
       details: { responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, casePhase: args.caseRecord.phase, source: args.reason },
     });
     await tx.insert(auditLog).values({
-      actorUserId: args.actorUserId, action: "RETRIEVAL_ASSIGNED",
+      actorUserId: args.actorUserId, action: eventType,
       details: { caseId: args.caseRecord.id, lineId: line.id, responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, reason: args.reason },
     });
     if (ownerId) {

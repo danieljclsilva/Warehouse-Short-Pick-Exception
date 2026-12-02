@@ -2,12 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { closeDb, getDb } from "../src/db";
-import { auditLog, caseEvents, caseMessages, checkTasks, orderCases, sessions, shortPickLines, users } from "../src/db/schema";
+import { auditLog, caseEvents, caseMessages, checkTasks, notifications, orderCases, sessions, shortPickLines, users } from "../src/db/schema";
 import { defaultPermissions, type Role } from "../src/domain/permissions";
 import { createSession } from "../src/server/auth";
 import { hashPin } from "../src/server/security";
 import { POST as manualRoute } from "../src/app/api/cases/manual/route";
 import { POST as createCaseRoute } from "../src/app/api/cases/route";
+import { POST as addLineRoute } from "../src/app/api/cases/[id]/lines/route";
 import { POST as messageRoute } from "../src/app/api/cases/[id]/messages/route";
 import { PATCH as phaseRoute } from "../src/app/api/cases/[id]/phase/route";
 import { POST as closeRoute } from "../src/app/api/cases/[id]/close/route";
@@ -18,6 +19,8 @@ import { GET as dashboardRoute } from "../src/app/api/operations/dashboard/route
 import { POST as claimRoute } from "../src/app/api/checks/[id]/claim/route";
 import { POST as completeRoute } from "../src/app/api/checks/[id]/complete/route";
 import { POST as retrieveRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieve/route";
+import { POST as discoveryRoute } from "../src/app/api/cases/[id]/lines/[lineId]/discovered-location/route";
+import { GET as assigneesRoute, PATCH as assignRetrievalRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieval-assignment/route";
 
 const describeDatabase = process.env.DATABASE_URL ? describe : describe.skip;
 const request = (path: string, method: string, body?: unknown, cookie?: string) => new Request(`http://localhost${path}`, {
@@ -59,6 +62,7 @@ describeDatabase("Phase 4 operations against PostgreSQL", () => {
   afterAll(async () => {
     if (caseIds.length) {
       const db = getDb();
+      await db.delete(notifications).where(inArray(notifications.caseId, caseIds));
       await db.delete(caseEvents).where(inArray(caseEvents.caseId, caseIds));
       await db.delete(caseMessages).where(inArray(caseMessages.caseId, caseIds));
       const lineIds = (await db.select({ id: shortPickLines.id }).from(shortPickLines).where(inArray(shortPickLines.caseId, caseIds))).map((row) => row.id);
@@ -117,6 +121,7 @@ describeDatabase("Phase 4 operations against PostgreSQL", () => {
     const record = (await created.json()).case as { id: string };
     caseIds.push(record.id);
     const params = { params: Promise.resolve({ id: record.id }) };
+    expect((await phaseRoute(request(`/api/cases/${record.id}/phase`, "PATCH", { phase: "STAGED" }, leaderCookie), params)).status).toBe(400);
     expect((await phaseRoute(request(`/api/cases/${record.id}/phase`, "PATCH", { phase: "STAGED", confirmedPhysicalPlacement: true }, pickerCookie), params)).status).toBe(200);
     const [staged] = await getDb().select().from(orderCases).where(eq(orderCases.id, record.id));
     expect(staged).toMatchObject({ phase: "STAGED", physicalState: "SHORT_PICK_HOLD" });
@@ -152,10 +157,13 @@ describeDatabase("Phase 4 operations against PostgreSQL", () => {
 
   it("requires terminal lines for ordinary closure, preserves history, and reopens explicitly", async () => {
     const orderNumber = `8${Date.now()}2`;
-    const created = await manualRoute(request("/api/cases/manual", "POST", { orderNumber, firstLine: { location: "hold.2", sku: "item-2", quantity: 1 } }, assistantCookie));
+    const created = await createCaseRoute(request("/api/cases", "POST", { orderNumber, firstLine: { location: "hold.2", sku: "item-2", quantity: 1 } }, pickerCookie));
     expect(created.status).toBe(201);
     const record = (await created.json()).case as { id: string; lines: Array<{ id: string }> };
     caseIds.push(record.id);
+    const added = await addLineRoute(request(`/api/cases/${record.id}/lines`, "POST", { location: "hold.3", sku: "item-3", quantity: 1 }, pickerCookie), { params: Promise.resolve({ id: record.id }) });
+    expect(added.status).toBe(201);
+    const siblingId = (await added.json()).line.id as string;
     const closePath = `/api/cases/${record.id}/close`;
     expect((await closeRoute(request(closePath, "POST", {}, assistantCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(409);
     expect((await closeRoute(request(closePath, "POST", { administrativeResolutionReason: "Physical order removed after warehouse review" }, pickerCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(403);
@@ -167,18 +175,77 @@ describeDatabase("Phase 4 operations against PostgreSQL", () => {
     const summaries = (await dashboard.json()).recentClosedCases as Array<Record<string, unknown>>;
     expect(summaries.find((item) => item.id === record.id)).toMatchObject({
       id: record.id, orderNumber, phase: "CLOSED", createdAt: expect.any(String), resolvedAt: expect.any(String),
-      pickerName: null, responsibleName: "assistant",
+      pickerName: "picker", responsibleName: "assistant",
     });
     const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, record.lines[0]!.id));
     expect(line).toMatchObject({ state: "CANCELLED", resolutionCode: "ADMINISTRATIVE" });
     const reopenPath = `/api/cases/${record.id}/reopen`;
     expect((await reopenRoute(request(reopenPath, "POST", { phase: "STAGED", responsibleUserId: resolverId, lineIds: [line.id] }, pickerCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(403);
-    expect((await reopenRoute(request(reopenPath, "POST", { phase: "STAGED", responsibleUserId: resolverId, lineIds: [line.id] }, leaderCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(200);
+    expect((await reopenRoute(request(reopenPath, "POST", { phase: "STAGED", responsibleUserId: resolverId, lineIds: [line.id] }, leaderCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(400);
+    expect((await reopenRoute(request(reopenPath, "POST", { phase: "STAGED", responsibleUserId: resolverId, lineIds: [line.id], confirmedPhysicalPlacement: true }, leaderCookie), { params: Promise.resolve({ id: record.id }) })).status).toBe(200);
     const [reopened] = await getDb().select().from(orderCases).where(eq(orderCases.id, record.id));
-    expect(reopened).toMatchObject({ phase: "STAGED", currentCaseResponsibleUserId: resolverId, resolvedAt: null });
+    expect(reopened).toMatchObject({ phase: "STAGED", currentCaseResponsibleUserId: resolverId, resolvedAt: null, stagedAt: expect.any(Date), physicalLocation: expect.any(String) });
+    const [sibling] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, siblingId));
+    expect(sibling).toMatchObject({ state: "CANCELLED", resolutionCode: "ADMINISTRATIVE" });
     const events = (await getDb().select().from(caseEvents).where(eq(caseEvents.caseId, record.id))).map((event) => event.eventType);
     expect(events).toEqual(expect.arrayContaining(["CASE_CLOSED", "CASE_REOPENED", "RESPONSIBILITY_CHANGED"]));
     expect((await getDb().select().from(checkTasks).where(eq(checkTasks.shortPickLineId, line.id))).map((task) => task.status)).toEqual(expect.arrayContaining(["COMPLETED", "AVAILABLE"]));
+  });
+
+  it("searches, filters and sorts the entire open queue before paging and keeps global metrics", async () => {
+    const prefix = Date.now();
+    const orderNumbers = [`${prefix}31`, `${prefix}32`, `${prefix}33`];
+    for (const [index, orderNumber] of orderNumbers.entries()) {
+      const created = await manualRoute(request("/api/cases/manual", "POST", {
+        orderNumber, phase: index === 0 ? "PICKING" : "STAGED", originalPickerUserId: pickerId,
+        firstLine: { location: "pick.8", sku: "item-8", quantity: 1 },
+      }, assistantCookie));
+      expect(created.status).toBe(201);
+      caseIds.push((await created.json()).case.id);
+    }
+    const query = async (filters: string) => {
+      const response = await dashboardRoute(request(`/api/operations/dashboard?pageSize=1&${filters}`, "GET", undefined, leaderCookie));
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    const result = await query(`q=${orderNumbers[2]}&phase=STAGED`);
+    expect(result).toMatchObject({ total: 1, totalPages: 1, cases: [{ orderNumber: orderNumbers[2] }] });
+    expect((await query(`q=${orderNumbers[2]}&phase=PICKING`)).total).toBe(0);
+    expect(result.metrics).toEqual((await query("page=2")).metrics);
+    const byOrder = await query(`q=${prefix}&sort=ORDER&page=2`);
+    expect(byOrder.cases[0].orderNumber).toBe(orderNumbers[1]);
+    expect((await query("q=ASSISTANT&phase=STAGED")).total).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows ownerless staged retrieval truthfully and lets an authorized assistant assign it", async () => {
+    const created = await createCaseRoute(request("/api/cases", "POST", {
+      orderNumber: `8${Date.now()}7`, firstLine: { location: "pick.7", sku: "item-7", quantity: 1 },
+    }, pickerCookie));
+    expect(created.status).toBe(201);
+    const record = (await created.json()).case as { id: string; lines: Array<{ id: string }> };
+    caseIds.push(record.id);
+    const lineId = record.lines[0]!.id;
+    const phasePath = `/api/cases/${record.id}/phase`;
+    const linePath = `/api/cases/${record.id}/lines/${lineId}`;
+    const params = { params: Promise.resolve({ id: record.id, lineId }) };
+    expect((await phaseRoute(request(phasePath, "PATCH", { phase: "STAGED", confirmedPhysicalPlacement: true }, pickerCookie), params)).status).toBe(200);
+    expect((await discoveryRoute(request(`${linePath}/discovered-location`, "POST", { location: "hold.7" }, assistantCookie), params)).status).toBe(201);
+    const detail = await caseDetailRoute(request(`/api/cases/${record.id}`, "GET", undefined, assistantCookie), params);
+    expect((await detail.json()).case).toMatchObject({
+      currentIssue: "RETRIEVAL_UNASSIGNED",
+      lineProjections: [{ displayStatus: "RETRIEVAL_UNASSIGNED", nextActionCode: "ASSIGN_RETRIEVAL", actionOwnerUserId: null }],
+      events: expect.arrayContaining([expect.objectContaining({ eventType: "RETRIEVAL_UNASSIGNED" })]),
+    });
+
+    const assignmentPath = `${linePath}/retrieval-assignment`;
+    expect((await assigneesRoute(request(assignmentPath, "GET", undefined, pickerCookie), params)).status).toBe(403);
+    const list = await assigneesRoute(request(assignmentPath, "GET", undefined, assistantCookie), params);
+    expect((await list.json()).users).toEqual(expect.arrayContaining([{ id: resolverId, displayName: "resolver" }]));
+    expect((await assignRetrievalRoute(request(assignmentPath, "PATCH", { userId: resolverId }, assistantCookie), params)).status).toBe(200);
+    const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, lineId));
+    expect(line).toMatchObject({ retrievalResponsibleUserId: resolverId, retrievalState: "PENDING" });
+    const notices = await getDb().select().from(notifications).where(eq(notifications.shortPickLineId, lineId));
+    expect(notices).toEqual(expect.arrayContaining([expect.objectContaining({ recipientUserId: resolverId, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED" })]));
   });
   it("lets a manager administratively close a stale case with reason while non-managers stay denied", async () => {
     const orderNumber = `8${Date.now()}9`;

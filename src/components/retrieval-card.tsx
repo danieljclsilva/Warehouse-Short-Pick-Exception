@@ -6,6 +6,8 @@ export type RetrievalItem = {
   caseId: string;
   lineId: string;
   orderNumber: string;
+  casePhase: string;
+  physicalLocation: string | null;
   discoveredLocation: string | null;
   retrievalLocation: string;
   sku: string;
@@ -30,6 +32,9 @@ export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
         <strong>{item.discoveredLocation ? `${tr("newLocation")} · ` : ""}{item.retrievalLocation}</strong>
         <span>{item.sku} ×{item.quantity}</span>
       </p>
+      {item.casePhase === "STAGED" && item.physicalLocation && (
+        <p className="check-card-meta">{tr("retrievalDropOff", { location: item.physicalLocation })}</p>
+      )}
       <button className="check-detail-button" type="button" disabled={busy} onClick={onOpenCase}>{tr("openCase")}</button>
       <div className="check-card-actions">
         <button className="secondary-button" type="button" disabled={busy} onClick={() => onRetrieve("FAILED")}>{tr("reportRetrievalFailed")}</button>

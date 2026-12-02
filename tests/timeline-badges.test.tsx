@@ -178,6 +178,7 @@ describe("timeline surfaces render badges and codes", () => {
     expect(picker).toContain("picker-workflow");
     const checks = renderToString(
       createElement(CheckWorkflow, {
+        userId: "u1",
         locale: "en",
         tr: trFor("en"),
         canViewAvailable: false,

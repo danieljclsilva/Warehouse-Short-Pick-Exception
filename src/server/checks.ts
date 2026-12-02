@@ -8,7 +8,7 @@ import { hasAuthPermission } from "@/server/auth";
 import { CaseApiError } from "@/server/cases";
 import { insertInformationalNotification, insertMonitoringNotifications, insertResponsibilityNotification } from "@/server/notifications";
 import { assertConfigurationPermission, getConfigurationVersion, getCurrentConfiguration, normalizeConfigurationValues } from "@/server/configuration";
-import { loadExplicitPickerOverride, loadRoutingConfig, resolveRetrievalOwner } from "@/server/retrieval-routing";
+import { loadExplicitPickerOverride, loadRoutingConfig, resolveRetrievalOwner, retrievalAssignmentEventType } from "@/server/retrieval-routing";
 
 export const assignCheckSchema = z.object({ userId: z.string().uuid(), pickerRetrieval: z.boolean().default(false) });
 export const completeCheckSchema = z.object({
@@ -276,7 +276,7 @@ export async function reportDiscoveredLocation(auth: AuthContext, caseId: string
     }
     await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "NEW_LOCATION_REPORTED",
       details: { location: input.location, note: input.note || null, reconciledTaskId, externalResolution: true, casePhase: record.phase } });
-    await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "RETRIEVAL_ASSIGNED",
+    await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: retrievalAssignmentEventType(ownerFromPhase),
       details: { responsibleUserId: ownerFromPhase, casePhase: record.phase, source: "DISCOVERED_LOCATION" } });
     await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "DISCOVERED_LOCATION_REPORTED",
       details: { caseId, lineId, location: input.location, reconciledTaskId, responsibleUserId: ownerFromPhase,
@@ -344,12 +344,12 @@ export async function completeCheck(auth: AuthContext, taskId: string, input: z.
     await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: "CHECK_COMPLETED", details: { taskId, code: input.code, pickerRetrieval, ...(input.message ? { message: input.message } : {}) } });
     if (foundAtOriginal) {
       await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: "FOUND_AT_ORIGINAL_VERIFIED", details: { taskId, originalLocation: line.originalLocation } });
-      await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: "RETRIEVAL_ASSIGNED", details: { responsibleUserId: retrievalUserId, casePhase: record.phase } });
+      await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: retrievalAssignmentEventType(retrievalUserId), details: { responsibleUserId: retrievalUserId, casePhase: record.phase } });
       if (retrievalUserId) await insertResponsibilityNotification(tx, { recipientUserId: retrievalUserId, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED",
         caseId, shortPickLineId: line.id, payload: { taskId, orderNumber: record.orderNumber, location: line.originalLocation, foundAtOriginal: true } });
     } else if (found) {
       await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: "NEW_LOCATION_REPORTED", details: { taskId, location: input.discoveredLocation } });
-      await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: "RETRIEVAL_ASSIGNED", details: { responsibleUserId: retrievalUserId, casePhase: record.phase } });
+      await tx.insert(caseEvents).values({ caseId, shortPickLineId: line.id, actorUserId: auth.user.id, eventType: retrievalAssignmentEventType(retrievalUserId), details: { responsibleUserId: retrievalUserId, casePhase: record.phase } });
       if (retrievalUserId) await insertResponsibilityNotification(tx, { recipientUserId: retrievalUserId, type: "RESPONSIBILITY_NEW_LOCATION",
         caseId, shortPickLineId: line.id, payload: { taskId, orderNumber: record.orderNumber, discoveredLocation: input.discoveredLocation } });
       await insertMonitoringNotifications(tx, { type: "NEW_LOCATION", caseId, shortPickLineId: line.id,

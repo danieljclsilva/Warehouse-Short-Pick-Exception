@@ -7,11 +7,12 @@ import { ScanInput } from "@/components/scan-input";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import styles from "./operations-dashboard.module.css";
 import { CaseStatusBadge } from "@/components/case-status-badge";
-import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
+import { aggregateCaseDisplayStatus, hasPendingRetrievalObligation } from "@/domain/case-display-status";
 import type { CaseTimelineEvent } from "@/components/case-timeline";
 import { elapsedWorkingMinutes } from "@/domain/working-hours";
 import type { WorkingHours } from "@/domain/working-hours";
 import { PaginationControls } from "@/components/pagination-controls";
+import { RetrievalAssignment } from "@/components/retrieval-assignment";
 import { SharedCaseLineCard } from "@/components/case-line-card";
 import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/components/case-detail-view";
 
@@ -56,6 +57,7 @@ type CaseSummary = {
   source: string;
   physicalState?: string;
   physicalLocation?: string | null;
+  stagingLocation?: string;
   lines?: CaseLine[];
   lineProjections?: Array<{ lineId: string; displayStatus: string; replenishment?: { state: string; note: string | null; actorName: string | null; at: string | null }; nextActionCode?: string; actionOwnerName?: string | null; blockingReasonCode?: string | null }>;
   projection?: { lines?: Array<{ displayStatus: string }> };
@@ -192,7 +194,8 @@ function LocationReporter({ tr, caseId, lineId, onReported }: { tr: Translator; 
 }
 
 export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, canAssign, canClose, canReopen, canChangePhase, canRecordReplenishment = false, canRequestCheck = false, canReportLocation = false, focusedCaseId, focusedLineId = null, focusedNonce, focusFromNotification, onFocusConsumed, onFocusedClose }: Props) {
-  const dashboardRequestInFlight = useRef(false);
+  const dashboardRequest = useRef<AbortController | null>(null);
+  const displayedFilters = useRef("");
   const [metrics, setMetrics] = useState<Metrics>(EMPTY_METRICS);
   const [attentionThresholdMinutes, setAttentionThresholdMinutes] = useState(15);
   const [thresholds, setThresholds] = useState({ warning: 5, attention: 10, critical: 15 });
@@ -205,6 +208,8 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [selected, setSelected] = useState<CaseSummary | null>(null);
   const [filterPhase, setFilterPhase] = useState<FilterPhase>("ALL");
   const [sortOrder, setSortOrder] = useState<SortOrder>("OLDEST");
+  const [loadedFilters, setLoadedFilters] = useState("");
+  const [dashboardError, setDashboardError] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -232,51 +237,63 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [adminResolution, setAdminResolution] = useState("");
   const [reopenPhase, setReopenPhase] = useState<"PICKING" | "STAGED">("PICKING");
   const [reopenResponsible, setReopenResponsible] = useState("");
+  const [reopenLineIds, setReopenLineIds] = useState<string[]>([]);
+  const [reopenPlacementConfirmed, setReopenPlacementConfirmed] = useState(false);
+  const [stageConfirm, setStageConfirm] = useState(false);
   const [clockNow, setClockNow] = useState<number | null>(null);
   const closedPageRef = useRef(1);
-  const [dashboardClosedPage, setDashboardClosedPage] = useState(1);
-  const fetchDashboardPage = useCallback(async (nextPage: number, targetClosedPage: number) => {
+  const pageRef = useRef(1);
+  const filters = new URLSearchParams({ q: query.trim(), phase: filterPhase, sort: sortOrder }).toString();
+  const fetchDashboard = useCallback(async (nextPage = 1, targetClosedPage = closedPageRef.current, background = false) => {
+    if (background && dashboardRequest.current) return true;
+    dashboardRequest.current?.abort();
+    const request = new AbortController();
+    dashboardRequest.current = request;
     try {
-      const response = await fetch(`/api/operations/dashboard?page=${nextPage}&pageSize=20&closedPage=${targetClosedPage}`, { cache: "no-store" });
-      const body = await readBody<DashboardResponse & { total?: number; page?: number; pageSize?: number; totalPages?: number }>(response);
-      if (!response.ok) throw new Error(tr("operationsLoadFailed"));
-      setMetrics({ ...EMPTY_METRICS, ...(body.metrics || {}) });
+      const readPage = async (page: number) => {
+        const response = await fetch(`/api/operations/dashboard?page=${page}&pageSize=20&closedPage=${targetClosedPage}&${filters}`, {
+          cache: "no-store", signal: request.signal,
+        });
+        if (!response.ok) throw new Error(tr("operationsLoadFailed"));
+        return await readBody<DashboardResponse & { total: number; page: number; pageSize: number; totalPages: number }>(response);
+      };
+      let body = await readPage(nextPage);
+      if (body.totalPages > 0 && nextPage > body.totalPages) body = await readPage(body.totalPages);
+      if (request.signal.aborted) return true;
       if (body.thresholds) setThresholds((current) => ({ ...current, ...body.thresholds }));
       if (body.attentionThresholdMinutes && body.attentionThresholdMinutes > 0) setAttentionThresholdMinutes(body.attentionThresholdMinutes);
+      setMetrics({ ...EMPTY_METRICS, ...(body.metrics || {}) });
       setCases(body.cases || []);
-      setPageMeta({
-        total: typeof body.total === "number" ? body.total : (body.cases || []).length,
-        page: typeof body.page === "number" && body.page >= 1 ? body.page : nextPage,
-        pageSize: typeof body.pageSize === "number" && body.pageSize >= 1 ? body.pageSize : 20,
-        totalPages: typeof body.totalPages === "number" && body.totalPages >= 1 ? body.totalPages : 1,
-      });
+      setPageMeta({ total: body.total, page: body.page, pageSize: body.pageSize, totalPages: body.totalPages });
       setRecentClosedCases(body.recentClosedCases || []);
       setClosedPageMeta(body.closedPagination ?? { total: (body.recentClosedCases || []).length, page: targetClosedPage, pageSize: 20, totalPages: 1 });
-      setDashboardClosedPage(body.closedPagination?.page ?? targetClosedPage);
-      setError("");
+      pageRef.current = body.page;
+      closedPageRef.current = body.closedPagination?.page ?? targetClosedPage;
+      displayedFilters.current = filters;
+      setLoadedFilters(filters);
+      setDashboardError("");
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("operationsLoadFailed"));
+      if (request.signal.aborted) return true;
+      setDashboardError(cause instanceof Error ? cause.message : tr("operationsLoadFailed"));
       return false;
     } finally {
-      setLoading(false);
+      if (dashboardRequest.current === request) {
+        dashboardRequest.current = null;
+        setLoading(false);
+      }
     }
-  }, [tr]);
-  const fetchDashboard = useCallback(async (nextPage = 1, nextClosedPage?: number) => {
-    if (dashboardRequestInFlight.current) return true;
-    dashboardRequestInFlight.current = true;
-    try {
-      return await fetchDashboardPage(nextPage, nextClosedPage ?? closedPageRef.current);
-    } finally {
-      dashboardRequestInFlight.current = false;
-    }
-  }, [fetchDashboardPage]);
+  }, [filters, tr]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (displayedFilters.current !== filters) void fetchDashboard(1);
+    }, 200);
+    return () => { window.clearTimeout(timer); dashboardRequest.current?.abort(); dashboardRequest.current = null; };
+  }, [fetchDashboard, filters]);
   const selectedCaseId = selected?.id;
-  const pageRef = useRef(pageMeta.page);
-  useEffect(() => { pageRef.current = pageMeta.page; }, [pageMeta.page]);
-  useEffect(() => { closedPageRef.current = closedPageMeta.page; }, [closedPageMeta.page]);
   const refreshLiveData = useCallback(async () => {
-    if (!await fetchDashboard(pageRef.current, closedPageRef.current)) throw new Error("refresh failed");
+    const page = displayedFilters.current === filters ? pageRef.current : 1;
+    if (!await fetchDashboard(page, closedPageRef.current, true)) throw new Error("refresh failed");
     if (selectedCaseId) {
       const timelinePage = timelinePages[selectedCaseId] ?? 1;
       const response = await fetch(`/api/cases/${encodeURIComponent(selectedCaseId)}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
@@ -284,7 +301,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       if (!response.ok || !body.case) throw new Error("refresh failed");
       setSelected((current) => current?.id === selectedCaseId ? body.case ?? current : current);
     }
-  }, [fetchDashboard, selectedCaseId, timelinePages]);
+  }, [fetchDashboard, filters, selectedCaseId, timelinePages]);
   const liveState = useLiveRefresh(refreshLiveData);
 
   const fetchWorkers = useCallback(async () => {
@@ -306,28 +323,24 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   }, []);
 
   useEffect(() => {
-    if (!canCreateManual && !canAssign && !canReopen) return;
+    if (!canCreateManual && !canReopen) return;
     const timer = window.setTimeout(() => { void fetchWorkers(); }, 0);
     return () => window.clearTimeout(timer);
-  }, [canAssign, canCreateManual, canReopen, fetchWorkers]);
+  }, [canCreateManual, canReopen, fetchWorkers]);
 
   const workingMinutesById: Record<string, number> = useMemo(() => {
     if (clockNow === null) return {};
     return Object.fromEntries(cases.map((item) => [item.id, item.elapsedWorkingMinutes ?? elapsedWorkingMinutes(item.createdAt, item.resolvedAt ?? clockNow, item.workingHours, clockNow)]));
   }, [cases, clockNow]);
 
-  const visibleCases = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
-    return cases
-      .filter((item) => filterPhase === "ALL" || item.phase === filterPhase)
-      .filter((item) => !normalized || [item.orderNumber, item.pickerName, item.responsibleName, item.currentIssue].some((value) => value?.toLocaleLowerCase().includes(normalized)))
-      .sort((a, b) => sortOrder === "NEWEST" ? Date.parse(b.createdAt) - Date.parse(a.createdAt) : sortOrder === "ORDER" ? a.orderNumber.localeCompare(b.orderNumber, undefined, { numeric: true }) : Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  }, [cases, filterPhase, sortOrder, query]);
-
   const selectCase = useCallback((record: CaseSummary, timelinePage = 1) => {
     setTimelinePages((current) => ({ ...current, [record.id]: timelinePage }));
     setSelected(record);
-    setReopenPhase(record.phase === "STAGED" ? "STAGED" : "PICKING");
+    setReopenPhase(record.physicalState === "SHORT_PICK_HOLD" ? "STAGED" : "PICKING");
+    setReopenLineIds([]);
+    setReopenPlacementConfirmed(false);
+    setStageConfirm(false);
+    setAdminResolution("");
     setReopenResponsible("");
     setMessageText("");
   }, []);
@@ -360,7 +373,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     focusedLineRef.current?.scrollIntoView({ block: "nearest" });
   }, [focusedLineId, focusedCaseId, selected]);
   const focusOverlay = focusOverlayNonce !== 0;
-  const reloadDashboardCurrentPage = useCallback(async () => fetchDashboardPage(1, dashboardClosedPage), [dashboardClosedPage, fetchDashboardPage]);
+  const reloadDashboardCurrentPage = useCallback(async () => fetchDashboard(pageMeta.page, closedPageMeta.page), [fetchDashboard, pageMeta.page, closedPageMeta.page]);
   const reloadCaseTimelinePage = useCallback(async (caseId: string) => loadCase(caseId, timelinePages[caseId] ?? 1), [loadCase, timelinePages]);
   const refreshSelected = async () => {
     await fetchDashboard();
@@ -444,15 +457,15 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     }
   };
 
-  const mutateCase = async (path: string, method: "POST", payload: unknown, successKey: MessageKey): Promise<boolean> => {
-    if (!selected) return false;
+  const mutateCase = async (path: string, method: "POST" | "PATCH", payload: unknown, successKey: MessageKey): Promise<boolean> => {
+    if (!selected || busy) return false;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok) throw new Error(body.code === "CASE_HAS_OPEN_LINES" || body.code === "CASE_NOT_CLOSABLE" ? tr("caseCloseNeedsResolution") : tr("caseActionFailed"));
       setNotice(tr(successKey));
-      await fetchDashboard();
+      await reloadDashboardCurrentPage();
       await loadCase(selected.id, timelinePages[selected.id] ?? 1);
       return true;
     } catch (cause) {
@@ -463,22 +476,26 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     }
   };
 
+  const requestCheck = (caseId: string, lineId: string) =>
+    mutateCase(`/api/cases/${caseId}/lines/${lineId}/checks`, "POST", {}, "requestCheckSaved");
+
   const postMessage = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selected || !messageText.trim()) return;
     const saved = await mutateCase(`/api/cases/${selected.id}/messages`, "POST", { message: messageText.trim() }, "caseMessageSent");
     if (saved) setMessageText("");
   };
-  const changePhase = async (phase: "PICKING" | "STAGED") => {
-    if (!selected || selected.phase === phase || selected.phase === "CLOSED" || selected.closedAt) return;
+  const changePhase = async (phase: "PICKING" | "STAGED", confirmedPhysicalPlacement = false) => {
+    if (!selected || busy || selected.phase === phase || selected.phase === "CLOSED" || selected.closedAt) return;
+    if (phase === "STAGED" && !confirmedPhysicalPlacement) { setStageConfirm(true); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/cases/${selected.id}/phase`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phase, ...(phase === "STAGED" ? { confirmedPhysicalPlacement: true } : {}) }) });
+        body: JSON.stringify({ phase, confirmedPhysicalPlacement }) });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok) throw new Error(body.code ? tr("orderStatusUpdateFailed") : tr("orderStatusUpdateFailed"));
       setNotice(tr("orderStatusUpdated"));
-      await fetchDashboard();
+      await reloadDashboardCurrentPage();
       await loadCase(selected.id, timelinePages[selected.id] ?? 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : tr("orderStatusUpdateFailed"));
@@ -487,6 +504,10 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     }
   };
 
+  const selectedLineProjections = new Map((selected?.lineProjections ?? []).map((entry) => [entry.lineId, entry]));
+  const placementPrompt = selected?.stagingLocation
+    ? tr("confirmStagedPlacement", { location: selected.stagingLocation })
+    : tr("stagingConfirm");
   const renderMetric = (key: MessageKey, value: number, tone: string) => <div className={`${styles.metric} ${styles[tone]}`} key={key}><span>{key === "metricOverThreshold" ? tr(key, { minutes: String(attentionThresholdMinutes) }) : tr(key)}</span><strong>{value}</strong></div>;
 
   return <main className={styles.dashboard}>
@@ -494,7 +515,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       <div><p className={styles.eyebrow}>{tr("operationsEyebrow")}</p><h1>{tr("operationsDashboard")}</h1><p>{tr("operationsDescription")}</p></div>
       <div className={styles.headingActions}><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className={styles.refresh} onClick={() => void refreshSelected()} disabled={loading || busy}>{tr("refresh")}</button>{canCreateManual && <button type="button" className={styles.primary} disabled={busy} onClick={() => { if (showManual) closeManualPanel(); else setShowManual(true); setError(""); setNotice(""); }}>{showManual ? tr("cancel") : tr("createManualCase")}</button>}</div>
     </header>
-    {error && <p className={styles.alert} role="alert">{error}</p>}{notice && !selected && <p className={styles.notice} role="status">{notice}</p>}
+    {dashboardError && <p className={styles.alert} role="alert">{dashboardError}</p>}{error && !selected && <p className={styles.alert} role="alert">{error}</p>}{notice && !selected && <p className={styles.notice} role="status">{notice}</p>}
     <section className={styles.metrics} aria-label={tr("operationsMetrics")}>
       {renderMetric("metricOpenCases", metrics.openCases, "toneBlue")}{renderMetric("metricOpenShortPicks", metrics.openShortPicks, "toneMint")}{renderMetric("metricChecking", metrics.checking, "toneAmber")}{renderMetric("metricStaged", metrics.staged, "toneLavender")}{renderMetric("metricOverThreshold", metrics.overThreshold, "toneRose")}{renderMetric("metricResolvedToday", metrics.resolvedToday, "toneGray")}
     </section>
@@ -516,14 +537,14 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       </form>
     </section>}
     <section className={styles.queue}>
-      <div className={styles.queueHeader}><div><p className={styles.eyebrow}>{tr("liveOperations")}</p><h2>{tr("openCaseQueue")}</h2></div><span className={styles.count}>{pageMeta.total || visibleCases.length}</span></div>
+      <div className={styles.queueHeader}><div><p className={styles.eyebrow}>{tr("liveOperations")}</p><h2>{tr("openCaseQueue")}</h2></div><span className={styles.count}>{loadedFilters === filters ? pageMeta.total : "—"}</span></div>
       <div className={styles.filters}>
-        <label className={styles.search}><span className={styles.srOnly}>{tr("searchCases")}</span><input type="search" placeholder={tr("searchCasesPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className={styles.search}><span className={styles.srOnly}>{tr("searchCases")}</span><input type="search" maxLength={120} placeholder={tr("searchCasesPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label><span className={styles.srOnly}>{tr("filterByPhase")}</span><select value={filterPhase} onChange={(event) => setFilterPhase(event.target.value as FilterPhase)}><option value="ALL">{tr("allPhases")}</option><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label>
         <label><span className={styles.srOnly}>{tr("sortCases")}</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as SortOrder)}><option value="OLDEST">{tr("oldestFirst")}</option><option value="NEWEST">{tr("newestFirst")}</option><option value="ORDER">{tr("orderNumber")}</option></select></label>
       </div>
-      {loading ? <p className={styles.empty}>{tr("loadingCases")}</p> : visibleCases.length ? <><div className={styles.caseList}>
-        {visibleCases.map((item) => {
+      {loading || loadedFilters !== filters ? (dashboardError ? null : <p className={styles.empty} role="status">{tr("loadingCases")}</p>) : cases.length ? <><div className={styles.caseList}>
+        {cases.map((item) => {
           const age = workingMinutesById[item.id] ?? 0;
           const fallbackLevel: NonNullable<CaseSummary["attentionLevel"]> = age >= thresholds.critical ? "CRITICAL" : age >= thresholds.attention ? "ATTENTION" : age >= thresholds.warning ? "WARNING" : "NORMAL";
           const level = item.attentionLevel ?? fallbackLevel;
@@ -563,47 +584,105 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
             <button className={styles.iconButton} type="button" aria-label={tr("closePanel")} onClick={() => { setSelected(null); setFocusOverlayNonce(0); onFocusedClose?.(); }}>×</button>
           </span>}
           summary={<>
+            {error && <p className={styles.alert} role="alert">{error}</p>}
             {notice && <p className={styles.notice} role="status">{notice}</p>}
+            {selected.phase === "STAGED" && selected.physicalLocation ? <p className={styles.drawerSummary}>{selected.physicalLocation}</p> : null}
             {selected.phase === "CLOSED" ? <p className={styles.drawerSummary}>{tr("caseClosedOn", { date: formatDate(selected.resolvedAt || selected.createdAt, locale) })}</p> : null}
             <CaseSummaryCard tr={tr} responsibleName={selected.responsibleName} responsibleIdentifier={selected.responsibleIdentifier} source={selected.source} missingCount={selected.missingCount} elapsedTime={formatCaseElapsedTime(selected.createdAt, selected.resolvedAt ?? null, selected.workingHours)} />
           </>}
           showLinesHeading
           linesClassName={styles.lineList}
-          lines={selected.lines?.length ? (() => {
-          const projections = new Map((selected.lineProjections ?? []).map((entry) => [entry.lineId, { lineId: entry.lineId, displayStatus: entry.displayStatus, replenishment: entry.replenishment ?? null, nextActionCode: entry.nextActionCode ?? null, actionOwnerName: entry.actionOwnerName ?? null, blockingReasonCode: entry.blockingReasonCode ?? null }]));
-          const requestCheck = async (lineId: string) => {
-            setBusy(true); setError(""); setNotice("");
-            try {
-              const response = await fetch(`/api/cases/${selected.id}/lines/${lineId}/checks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
-              const body = await readBody<{ code?: string }>(response);
-              if (!response.ok) throw new Error(body.code ? tr("requestCheckFailed") : tr("requestCheckFailed"));
-              setNotice(tr("requestCheckSaved"));
-              await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id);
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : tr("requestCheckFailed"));
-            } finally {
-              setBusy(false);
-            }
-          };
-          return selected.lines.map((line) => (
-            <article className={styles.line} key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined}><SharedCaseLineCard tr={tr} caseId={selected.id} casePhase={selected.phase} line={line} projections={projections}
+          lines={selected.lines?.length ? selected.lines.map((line) => (
+            <article className={styles.line} key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined}><SharedCaseLineCard tr={tr} caseId={selected.id} casePhase={selected.phase} line={line} projections={selectedLineProjections}
               actions={{ canRecordReplenishment, canRetrieve: false, canReportLocation, canRequestCheck, busyId: busy ? selected.id : "",
                 onSaved: async () => { setNotice(tr("replenishmentSaved")); await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id); },
                 onRetrieve: () => {},
-                onRequestCheck: (lineId) => void requestCheck(lineId),
-                reportForm: () => (<LocationReporter tr={tr} caseId={selected.id} lineId={line.id} onReported={async () => { setNotice(tr("reportLocationSaved")); await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id); }} />) }} /></article>
-          ));
-          })() : <p>{tr("noItemsYet")}</p>}
+                onRequestCheck: (lineId) => void requestCheck(selected.id, lineId),
+                reportForm: () => !["RESOLVED", "CANCELLED"].includes(line.state) ? (<LocationReporter tr={tr} caseId={selected.id} lineId={line.id} onReported={async () => { setNotice(tr("reportLocationSaved")); await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id); }} />) : null }} />
+              {canAssign && selected.phase === "STAGED" && hasPendingRetrievalObligation(line) && (
+                <RetrievalAssignment tr={tr} caseId={selected.id} lineId={line.id} busy={busy}
+                  onAssign={(path, userId) => mutateCase(path, "PATCH", { userId }, "retrievalAssignmentSaved")} />
+              )}
+            </article>
+          )) : <p>{tr("noItemsYet")}</p>}
           events={(selected.events || []) as CaseTimelineEvent[]}
           messages={selected.messages || []}
           formatTimestamp={(value) => formatDate(value, locale)}
           showTimeline={Boolean(selected.events?.length || selected.messages?.length)}
           timelinePagination={selected.eventsPagination && selected.eventsPagination.totalPages > 1 ? <PaginationControls tr={tr} variant="more" meta={selected.eventsPagination} loading={busy} onPage={(next) => void loadCase(selected.id, next)} /> : null}
           messageComposer={canMessage && selected.phase !== "CLOSED" && !selected.closedAt ? <form className={styles.messageForm} onSubmit={postMessage}><label><span>{tr("caseMessageLabel")}</span><textarea required maxLength={2000} rows={3} value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder={tr("caseMessagePlaceholder")} /></label><button type="submit" className={styles.primary} disabled={busy || !messageText.trim()}>{tr("sendCaseMessage")}</button></form> : null}
-          afterTimeline={<div className={styles.caseActions}>
-          {selected.phase !== "CLOSED" && !selected.closedAt && canChangePhase && <div className={styles.reopenAction}><label><span>{tr("orderStatusLabel")}</span><select value={selected.phase === "STAGED" ? "STAGED" : "PICKING"} disabled={busy} onChange={(event) => void changePhase(event.target.value as "PICKING" | "STAGED")}><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label></div>}
+          afterLines={<div className={styles.caseActions}>
+          {selected.phase !== "CLOSED" && !selected.closedAt && canChangePhase && (
+            stageConfirm && selected.phase === "PICKING" ? (
+              <div className="case-stage-panel">
+                <p>{placementPrompt}</p>
+                <div className="case-stage-actions">
+                  <button type="button" className={styles.secondary} disabled={busy} onClick={() => setStageConfirm(false)}>{tr("cancel")}</button>
+                  <button type="button" className={styles.primary} disabled={busy} onClick={() => void changePhase("STAGED", true)}>{tr(busy ? "saving" : "stagingConfirmButton")}</button>
+                </div>
+              </div>
+            ) : (
+              <div className={styles.reopenAction}>
+                <label>
+                  <span>{tr("orderStatusLabel")}</span>
+                  <select value={selected.phase} disabled={busy} onChange={(event) => void changePhase(event.target.value as "PICKING" | "STAGED")}>
+                    <option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option>
+                  </select>
+                </label>
+              </div>
+            )
+          )}
           {selected.phase !== "CLOSED" && !selected.closedAt && canClose && <div className={styles.closeAction}><label><span>{tr("administrativeResolutionOptional")}</span><input maxLength={300} minLength={5} value={adminResolution} onChange={(event) => setAdminResolution(event.target.value)} placeholder={tr("administrativeResolutionPlaceholder")} /><small>{tr("administrativeResolutionHint")}</small></label><button type="button" className={styles.secondary} disabled={busy} onClick={() => { if (window.confirm(tr("closeCaseConfirm"))) void mutateCase(`/api/cases/${selected.id}/close`, "POST", adminResolution.trim() ? { administrativeResolutionReason: adminResolution.trim() } : {}, "caseClosedNotice"); }}>{tr("closeCase")}</button></div>}
-          {(selected.phase === "CLOSED" || selected.closedAt) && canReopen && <div className={styles.reopenAction}><label><span>{tr("reopenPhase")}</span><select value={reopenPhase} onChange={(event) => setReopenPhase(event.target.value as "PICKING" | "STAGED")}><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label><label><span>{tr("reopenResponsible")}</span><select required value={reopenResponsible} onChange={(event) => setReopenResponsible(event.target.value)}><option value="">{tr("selectWorker")}</option>{workers.filter((worker) => reopenPhase === "PICKING" ? worker.role === "PICKER" : worker.status === "ACTIVE").map((worker) => <option key={worker.id} value={worker.id}>{worker.displayName}</option>)}</select></label><button type="button" className={styles.primary} disabled={busy || !reopenResponsible} onClick={() => void mutateCase(`/api/cases/${selected.id}/reopen`, "POST", { phase: reopenPhase, responsibleUserId: reopenResponsible, lineIds: selected.lines?.map((line) => line.id) || [] }, "caseReopenedNotice")}>{tr("reopenCase")}</button></div>}
+          {(selected.phase === "CLOSED" || selected.closedAt) && canReopen && (
+            <form className={styles.reopenAction} onSubmit={(event) => {
+              event.preventDefault();
+              if (!reopenResponsible || !reopenLineIds.length || (reopenPhase === "STAGED" && !reopenPlacementConfirmed)) return;
+              void mutateCase(`/api/cases/${selected.id}/reopen`, "POST", {
+                phase: reopenPhase, responsibleUserId: reopenResponsible, lineIds: reopenLineIds,
+                confirmedPhysicalPlacement: reopenPhase === "STAGED" && reopenPlacementConfirmed,
+              }, "caseReopenedNotice");
+            }}>
+              <fieldset className={styles.reopenLines} disabled={busy}>
+                <legend>{tr("reopenLines")}</legend>
+                <small>{tr("reopenLinesHint")}</small>
+                {selected.lines?.filter((line) => line.state === "RESOLVED" || line.state === "CANCELLED").map((line) => (
+                  <label key={line.id} className={styles.confirmCheck}>
+                    <input type="checkbox" checked={reopenLineIds.includes(line.id)} onChange={(event) => {
+                      const checked = event.target.checked;
+                      setReopenLineIds((current) => checked ? [...current, line.id] : current.filter((id) => id !== line.id));
+                    }} />
+                    <span>{line.sku} ×{line.quantity} · {line.location}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <label>
+                <span>{tr("reopenPhase")}</span>
+                <select value={reopenPhase} disabled={busy} onChange={(event) => {
+                  setReopenPhase(event.target.value as "PICKING" | "STAGED");
+                  setReopenResponsible("");
+                  setReopenPlacementConfirmed(false);
+                }}>
+                  <option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option>
+                </select>
+              </label>
+              <label>
+                <span>{tr("reopenResponsible")}</span>
+                <select required disabled={busy} value={reopenResponsible} onChange={(event) => setReopenResponsible(event.target.value)}>
+                  <option value="">{tr("selectWorker")}</option>
+                  {workers.filter((worker) => reopenPhase === "STAGED" || worker.role === "PICKER").map((worker) => <option key={worker.id} value={worker.id}>{worker.displayName}</option>)}
+                </select>
+              </label>
+              {reopenPhase === "STAGED" && (
+                <label className={`${styles.confirmCheck} ${styles.reopenPlacement}`}>
+                  <input type="checkbox" required disabled={busy} checked={reopenPlacementConfirmed} onChange={(event) => setReopenPlacementConfirmed(event.target.checked)} />
+                  <span>{placementPrompt}</span>
+                </label>
+              )}
+              <button type="submit" className={styles.primary} disabled={busy || !reopenResponsible || !reopenLineIds.length || (reopenPhase === "STAGED" && !reopenPlacementConfirmed)}>
+                {tr(busy ? "saving" : "reopenCase")}
+              </button>
+            </form>
+          )}
           </div>}
         />
       </section>

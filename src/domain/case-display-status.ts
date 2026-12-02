@@ -14,6 +14,7 @@
 export type CaseAggregateStatus =
   | "CLOSED"
   | "RETRIEVAL_FAILED"
+  | "RETRIEVAL_UNASSIGNED"
   | "CHECKING"
   | "RETRIEVING"
   | "WAITING_RETRIEVAL"
@@ -40,6 +41,11 @@ const TERMINAL_CODES: Record<string, true> = { RESOLVED: true, CANCELLED: true, 
 const PENDING_RETRIEVAL_CODES: Record<string, true> = { FOUND: true, FOUND_AT_ORIGINAL: true, WAITING_RETRIEVAL: true, RETRIEVAL_PENDING: true };
 type ProjectionLookup = ReadonlyMap<string, AggregateProjectionInput | string | null | undefined>;
 
+export function hasPendingRetrievalObligation(line: Pick<AggregateLineInput, "state" | "retrievalState" | "replenishmentState">) {
+  return line.state !== "RESOLVED" && line.state !== "CANCELLED"
+    && (line.state === "FOUND" || line.replenishmentState === "COMPLETED")
+    && (line.retrievalState === "PENDING" || line.retrievalState === "IN_PROGRESS" || line.retrievalState === "FAILED");
+}
 
 function projectionDisplayFor(
   projections: readonly AggregateProjectionInput[] | ProjectionLookup | null | undefined,
@@ -75,6 +81,8 @@ export function aggregateCaseDisplayStatus(
   const rows = lines ?? [];
   // No line evidence on an open case must never read as ready; prompt work.
   if (!rows.length) return "OPEN";
+  if (rows.some((line) => codeOf(projectionDisplayFor(projections, line.id ?? line.lineId ?? null)
+    ?? line.displayStatus) === "RETRIEVAL_UNASSIGNED" && !TERMINAL_CODES[codeOf(line.state)])) return "RETRIEVAL_UNASSIGNED";
   let failed = false;
   let checking = false;
   let retrieving = false;

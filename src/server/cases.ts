@@ -6,11 +6,11 @@ import { auditLog, caseEvents, caseMessages, checkTasks, configurationVersions, 
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { insertMonitoringNotifications } from "@/server/notifications";
-import { getCurrentConfiguration } from "@/server/configuration";
+import { getCurrentConfiguration, normalizeConfigurationValues } from "@/server/configuration";
 import { elapsedWorkingMinutes, workingHoursFromConfiguration } from "@/domain/working-hours";
 import { paginationMeta, paginationOffset, paginationQuerySchema } from "@/server/pagination";
 import { CaseApiError } from "@/server/case-errors";
-import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
+import { aggregateCaseDisplayStatus, hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
 export const orderNumberSchema = z.string().trim().regex(/^\d+$/, "Order number must contain digits only").max(64);
 export const lookupOrderSchema = z.object({ orderNumber: orderNumberSchema });
@@ -32,9 +32,9 @@ export function normalizeOrderNumber(value: string) {
   return orderNumberSchema.parse(value);
 }
 
-export type NextActionCode = "CLAIM_CHECK" | "COMPLETE_CHECK" | "REQUEST_CHECK" | "RETRIEVE" | "STAGE_ORDER" | "REPLENISH" | "RESOLVE" | "WAIT" | "NONE";
-export type BlockingReasonCode = "CAPACITY_REACHED" | "CHECK_CLAIMED" | "AWAITING_RETRIEVAL" | "AWAITING_REPLENISHMENT" | "NO_ACTIVE_CHECK" | "CASE_CLOSED" | null;
-export type LineDisplayStatus = "OPEN" | "CHECKING" | "FOUND" | "FOUND_AT_ORIGINAL" | "WAITING_RETRIEVAL" | "RETRIEVING" | "RETRIEVAL_FAILED" | "RETRIEVED" | "NOT_FOUND" | "WRONG_LOCATION" | "TROUBLESHOOTING" | "RESOLVED" | "CANCELLED";
+export type NextActionCode = "CLAIM_CHECK" | "COMPLETE_CHECK" | "REQUEST_CHECK" | "RETRIEVE" | "ASSIGN_RETRIEVAL" | "STAGE_ORDER" | "REPLENISH" | "RESOLVE" | "WAIT" | "NONE";
+export type BlockingReasonCode = "CAPACITY_REACHED" | "CHECK_CLAIMED" | "AWAITING_RETRIEVAL" | "RETRIEVAL_UNASSIGNED" | "AWAITING_REPLENISHMENT" | "NO_ACTIVE_CHECK" | "CASE_CLOSED" | null;
+export type LineDisplayStatus = "OPEN" | "CHECKING" | "FOUND" | "FOUND_AT_ORIGINAL" | "WAITING_RETRIEVAL" | "RETRIEVING" | "RETRIEVAL_FAILED" | "RETRIEVAL_UNASSIGNED" | "RETRIEVED" | "NOT_FOUND" | "WRONG_LOCATION" | "TROUBLESHOOTING" | "RESOLVED" | "CANCELLED";
 export type ReplenishmentState = "NONE" | "WAITING" | "COMPLETED";
 export type LineProjection = {
   lineId: string; caseId: string; orderNumber: string;
@@ -62,6 +62,7 @@ type CheckTaskRow = typeof checkTasks.$inferSelect;
 function displayStatusForLine(line: ShortPickLineRow, latestCompletionCode: string | null, nextAction: NextActionCode): LineDisplayStatus {
   if (line.state === "RESOLVED") return line.retrievalState === "RETRIEVED" ? "RETRIEVED" : "RESOLVED";
   if (line.state === "CANCELLED") return "CANCELLED";
+  if (nextAction === "ASSIGN_RETRIEVAL") return "RETRIEVAL_UNASSIGNED";
   // A nonterminal completed replenishment carries a pending/failed retrieval obligation.
   // Surface it as waiting retrieval/retry before any active-check or replenishment hint, without mutating main state.
   // FOUND lines keep their own branch below so a nonfailed FOUND_AT_ORIGINAL stays distinct; FAILED still dominates there.
@@ -93,6 +94,9 @@ function nextActionForLine(line: ShortPickLineRow, phase: "PICKING" | "STAGED" |
 } {
   if (phase === "CLOSED") return { nextActionCode: "NONE", nextActionParams: {}, actionOwnerUserId: null, blockingReasonCode: "CASE_CLOSED" };
   if (line.state === "RESOLVED" || line.state === "CANCELLED") return { nextActionCode: "NONE", nextActionParams: {}, actionOwnerUserId: null, blockingReasonCode: null };
+  if (line.retrievalResponsibleUserId === null && hasPendingRetrievalObligation(line)) {
+    return { nextActionCode: "ASSIGN_RETRIEVAL", nextActionParams: { lineId: line.id, requiredPermission: "ASSIGN_TROUBLESHOOTER" }, actionOwnerUserId: null, blockingReasonCode: "RETRIEVAL_UNASSIGNED" };
+  }
   // A materialized completed-replenishment obligation outranks check/replenishment hints.
   // A COMPLETED marker without a materialized retrieval obligation has no pickup to
   // promise: it waits on the named replenishment retriever (tracked backfill covers
@@ -182,7 +186,8 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select">, caseId: st
   const [record] = await db.select().from(orderCases).where(eq(orderCases.id, caseId)).limit(1);
   if (!record) return null;
   const [versionRow] = await db.select().from(configurationVersions).where(eq(configurationVersions.id, record.configurationVersionId)).limit(1);
-  const workingHours = workingHoursFromConfiguration(versionRow?.values);
+  const configuration = normalizeConfigurationValues(versionRow?.values);
+  const workingHours = workingHoursFromConfiguration(configuration);
   const lines = await db.select().from(shortPickLines).where(eq(shortPickLines.caseId, caseId)).orderBy(shortPickLines.createdAt, shortPickLines.id);
   const checks = lines.length ? await db.select().from(checkTasks).where(inArray(checkTasks.shortPickLineId, lines.map((line) => line.id))).orderBy(checkTasks.createdAt, checkTasks.id) : [];
   const timelineParsed = caseTimelineQuerySchema.parse({ page: timeline.page ?? 1, pageSize: timeline.pageSize ?? 50 });
@@ -242,7 +247,8 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select">, caseId: st
   const projection: CaseProjection = { caseId: record.id, orderNumber: record.orderNumber, phase: record.phase, openLineCount: unresolvedLines.length, lines: lineProjections };
   const now = new Date();
   const elapsedWorkingMinutesValue = elapsedWorkingMinutes(record.createdAt, record.resolvedAt ?? now, workingHours, now);
-  return { ...record, pickerName: record.pickingUserId ? names.get(record.pickingUserId) ?? null : null,
+  return { ...record, stagingLocation: configuration.SHORT_PICK_HOLD_LOCATION_NAME,
+    pickerName: record.pickingUserId ? names.get(record.pickingUserId) ?? null : null,
     pickerIdentifier: record.pickingUserId ? identifiers.get(record.pickingUserId) ?? null : null,
     responsibleName: record.currentCaseResponsibleUserId ? names.get(record.currentCaseResponsibleUserId) ?? null : null,
     responsibleIdentifier: record.currentCaseResponsibleUserId ? identifiers.get(record.currentCaseResponsibleUserId) ?? null : null,

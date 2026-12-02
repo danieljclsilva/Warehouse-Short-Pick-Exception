@@ -36,6 +36,7 @@ const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
   WAITING_RETRIEVAL: "badgeReadyToRetrieve",
   RETRIEVAL_PENDING: "badgeReadyToRetrieve",
   RETRIEVAL_FAILED: "badgeRetryRetrieval",
+  RETRIEVAL_UNASSIGNED: "badgeRetrievalUnassigned",
   RETRIEVING: "badgeRetrievalInProgress",
   NOT_FOUND: "notFoundResult",
   WRONG_LOCATION: "wrongLocationResult",
