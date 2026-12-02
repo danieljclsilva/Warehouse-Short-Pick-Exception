@@ -172,8 +172,12 @@ describeDatabase("Phase 3 checking, responsibility and staging against PostgreSQ
     expect((await claimRoute(request(`/api/checks/${thirdTask!.id}/claim`, "POST", undefined, checkerOneCookie), { params: Promise.resolve({ id: thirdTask!.id }) })).status).toBe(200);
   });
 
-  it("keeps assigned checks unclaimable and records failed completion for a later retry", async () => {
+  it("keeps assigned checks unclaimable and makes a retry available only after an authorized request", async () => {
     const item = await makeCase("3");
+    const casePath = `/api/cases/${item.caseId}`;
+    const caseParams = { params: Promise.resolve({ id: item.caseId }) };
+    const retryPath = `${casePath}/lines/${item.lineId}/checks`;
+    const retryParams = { params: Promise.resolve({ id: item.caseId, lineId: item.lineId }) };
     const assigned = await assignRoute(request(`/api/checks/${item.taskId}/assign`, "PATCH", { userId: checkerOneId }, leaderCookie), { params: Promise.resolve({ id: item.taskId }) });
     expect(assigned.status).toBe(200);
     expect((await claimRoute(request(`/api/checks/${item.taskId}/claim`, "POST", undefined, checkerTwoCookie), { params: Promise.resolve({ id: item.taskId }) })).status).toBe(409);
@@ -181,10 +185,33 @@ describeDatabase("Phase 3 checking, responsibility and staging against PostgreSQ
     expect(completed.status).toBe(200);
     const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, item.lineId));
     expect(line.state).toBe("OPEN");
-    const retry = await requestCheckRoute(request(`/api/cases/${item.caseId}/lines/${item.lineId}/checks`, "POST", undefined, leaderCookie), { params: Promise.resolve({ id: item.caseId, lineId: item.lineId }) });
+    const completedDetail = await caseDetailRoute(request(casePath, "GET", undefined, leaderCookie), caseParams);
+    expect((await completedDetail.json()).case.lineProjections).toEqual([
+      expect.objectContaining({ displayStatus: "NOT_FOUND", nextActionCode: "REQUEST_CHECK", blockingReasonCode: "NO_ACTIVE_CHECK" }),
+    ]);
+    const availableBefore = await listChecksRoute(request("/api/checks?scope=available", "GET", undefined, checkerTwoCookie));
+    expect(availableBefore.status).toBe(200);
+    expect((await availableBefore.json()).items.some((task: { lineId: string }) => task.lineId === item.lineId)).toBe(false);
+    expect((await requestCheckRoute(request(retryPath, "POST", undefined, checkerOneCookie), retryParams)).status).toBe(403);
+
+    const retry = await requestCheckRoute(request(retryPath, "POST", undefined, leaderCookie), retryParams);
     expect(retry.status).toBe(201);
+    const { check: { taskId: retryTaskId } } = await retry.json();
+    const retryDetail = await caseDetailRoute(request(casePath, "GET", undefined, leaderCookie), caseParams);
+    expect((await retryDetail.json()).case.lineProjections).toEqual([
+      expect.objectContaining({ displayStatus: "OPEN", nextActionCode: "CLAIM_CHECK", blockingReasonCode: null }),
+    ]);
+    const availableAfter = await listChecksRoute(request("/api/checks?scope=available", "GET", undefined, checkerTwoCookie));
+    expect(availableAfter.status).toBe(200);
+    expect((await availableAfter.json()).items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: retryTaskId, lineId: item.lineId }),
+    ]));
     const active = await getDb().select().from(checkTasks).where(eq(checkTasks.shortPickLineId, item.lineId));
-    expect(active.map((task) => task.status)).toEqual(expect.arrayContaining(["COMPLETED", "AVAILABLE"]));
+    expect(active).toHaveLength(2);
+    expect(active).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: item.taskId, status: "COMPLETED", completionCode: "NOT_FOUND" }),
+      expect.objectContaining({ id: retryTaskId, status: "AVAILABLE" }),
+    ]));
   });
 
   it("lets an Assistant view the assignable queue and reassign without transferring case ownership", async () => {

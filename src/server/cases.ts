@@ -59,7 +59,7 @@ export type DashboardSummary = {
 type ShortPickLineRow = typeof shortPickLines.$inferSelect;
 type CheckTaskRow = typeof checkTasks.$inferSelect;
 
-function displayStatusForLine(line: ShortPickLineRow, latestCompletionCode: string | null): LineDisplayStatus {
+function displayStatusForLine(line: ShortPickLineRow, latestCompletionCode: string | null, nextAction: NextActionCode): LineDisplayStatus {
   if (line.state === "RESOLVED") return line.retrievalState === "RETRIEVED" ? "RETRIEVED" : "RESOLVED";
   if (line.state === "CANCELLED") return "CANCELLED";
   // A nonterminal completed replenishment carries a pending/failed retrieval obligation.
@@ -80,6 +80,7 @@ function displayStatusForLine(line: ShortPickLineRow, latestCompletionCode: stri
     return "FOUND";
   }
   if (line.state === "OPEN") {
+    if (nextAction === "CLAIM_CHECK") return "OPEN";
     if (latestCompletionCode === "NOT_FOUND") return "NOT_FOUND";
     if (latestCompletionCode === "WRONG_LOCATION") return "WRONG_LOCATION";
     return "OPEN";
@@ -147,7 +148,7 @@ export function projectLines(args: {
     const replenishmentState: ReplenishmentState = line.replenishmentState === "WAITING" || line.replenishmentState === "COMPLETED" ? line.replenishmentState : "NONE";
     return {
       lineId: line.id, caseId: line.caseId, orderNumber: args.orderNumber,
-      displayStatus: displayStatusForLine(line, code),
+      displayStatus: displayStatusForLine(line, code, action.nextActionCode),
       originalLocation: line.originalLocation, knownNewLocation: line.discoveredLocation,
       reporterUserId: line.reportedByUserId, reporterName: args.names.get(line.reportedByUserId) ?? null,
       checkerUserId, checkerName: checkerUserId ? (args.names.get(checkerUserId) ?? null) : null,

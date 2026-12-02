@@ -111,6 +111,18 @@ describe("NavAssign: per-case brief instruction from codes", () => {
     expect(html).toContain("Retrieve from");
     expect(html).not.toContain("<script>alert(1)</script>");
   });
+
+  it("shows the recorded outcome and follow-up status in a read-only case opened from a notification", () => {
+    const html = renderToString(createElement(DeepCaseView, {
+      tr: trFor("en"),
+      data: { ...baseCase, lineProjections: [{ lineId: "line-1", displayStatus: "WRONG_LOCATION", nextActionCode: "REQUEST_CHECK" }] },
+      lineId: "line-1", canViewMessages: false, status: "ready", onClose: noop, headingRef, currentLineRef: lineRef, fromNotification: true,
+    }));
+    expect(html).toContain(">Wrong location</span>");
+    expect(html).toContain(">Awaiting follow-up</span>");
+    expect(html).not.toContain("Check again");
+    expect(html).not.toContain("Request another check");
+  });
 });
 
 describe("NavAssign: Waiting → Ready → Done stepper from displayStatus codes", () => {

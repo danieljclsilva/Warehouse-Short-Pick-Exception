@@ -465,3 +465,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - Additional validation: lifecycle-script fixtures pass 156/156 with the real CLI inaccessible; upload rejection, timeout, cancellation, and production-scope guards remain intact after the ignore-rule changes. Final secret rescan and whitespace checks pass.
 
 - Owner-authorized publication follow-up: enabled GitHub native secret scanning and secret-scanning push protection on 2026-10-23. API readback confirms both enabled; initial alert listing is empty, without asserting completion of GitHub's background scan. Owner authorized committing and pushing the validated audit/documentation changes to main. No additional application or schema changes.
+
+## Phase 3 check follow-up wording (2026-12-02)
+
+- The line badge shows the recorded Not found or Wrong location outcome while the case is open. Read-only notification views show Awaiting follow-up, and staff with `ASSIGN_CHECK` can explicitly request another check. When a replacement enters the queue, the line shows Check needed and the original outcome stays in the timeline.
+- Verified the completion and request in the local browser, including the empty queue after completion and the new status after the request. Regression tests cover the queue, permission gate, read-only view, and labels in English, Dutch, Polish, and Spanish.
+- All 508 tests passed on a fresh PostgreSQL 16 database. Type checking, lint, migration validation and application, and application and worker builds passed. The change needs no new migration. Verification is local.

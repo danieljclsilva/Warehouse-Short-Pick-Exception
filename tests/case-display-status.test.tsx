@@ -232,7 +232,19 @@ describe("aggregateCaseDisplayStatus", () => {
 
 });
 
-describe("original-location retrieval failure badge (SSR)", () => {
+describe("case and line status badges (SSR)", () => {
+  it("shows completed check outcomes and distinguishes an open case from a line awaiting a check", () => {
+    for (const locale of supportedLocales) {
+      const tr = trFor(locale);
+      for (const [status, key] of [["NOT_FOUND", "notFoundResult"], ["WRONG_LOCATION", "wrongLocationResult"], ["OPEN", "badgeWaitingCheck"]] as const) {
+        const html = renderToString(createElement(CaseStatusBadge, { status, kind: "line", tr }));
+        expect(html).toContain(`>${tr(key)}</span>`);
+      }
+      const summary = renderToString(createElement(CaseStatusBadge, { status: "OPEN", tr }));
+      expect(summary).toContain(`>${tr("caseOpen")}</span>`);
+    }
+  });
+
   it("renders the localized retry label in the waiting group in all four languages", () => {
     for (const locale of supportedLocales) {
       const tr = trFor(locale);

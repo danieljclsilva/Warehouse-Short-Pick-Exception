@@ -37,8 +37,8 @@ const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
   RETRIEVAL_PENDING: "badgeReadyToRetrieve",
   RETRIEVAL_FAILED: "badgeRetryRetrieval",
   RETRIEVING: "badgeRetrievalInProgress",
-  NOT_FOUND: "badgeCheckAgain",
-  WRONG_LOCATION: "badgeCheckAgain",
+  NOT_FOUND: "notFoundResult",
+  WRONG_LOCATION: "wrongLocationResult",
   TROUBLESHOOTING: "badgeNeedsFollowUp",
   RESOLVED: "badgeResolved",
   READY_TO_CLOSE: "badgeReadyToClose",
@@ -81,9 +81,10 @@ export function CaseStatusBadge({
   // FAILED dominates retrieved-location display codes; terminal codes keep
   // their own resolved/cancelled label via the status lookup below.
   const retryable = ["FOUND", "FOUND_AT_ORIGINAL", "WAITING_RETRIEVAL", "RETRIEVAL_PENDING"].includes(code);
+  const statusLabel = code === "OPEN" && kind === "case" ? "caseOpen" : STATUS_LABEL_KEYS[code];
   const labelKey = retrievalFailed && retryable && !DONE_STATUSES[code]
     ? "badgeRetryRetrieval"
-    : STATUS_LABEL_KEYS[code] ?? GROUP_LABEL_KEYS[group];
+    : statusLabel ?? GROUP_LABEL_KEYS[group];
   const label = tr(labelKey);
   const ariaKey: MessageKey = kind === "line" ? "timelineLineStatusLabel" : "timelineCaseStatusLabel";
   return (

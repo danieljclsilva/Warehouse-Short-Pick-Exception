@@ -208,7 +208,7 @@ type DeepLinkCase = {
   closedAt?: string | null;
   workingHours?: WorkingHours | null;
   lines?: DeepLinkLine[] | null;
-  lineProjections?: Array<{ lineId: string; nextActionCode?: string | null; actionOwnerName?: string | null; replenishmentRetrieverName?: string | null }> | null;
+  lineProjections?: Array<{ lineId: string; displayStatus?: string | null; nextActionCode?: string | null; actionOwnerName?: string | null; replenishmentRetrieverName?: string | null }> | null;
   events?: CaseTimelineEvent[] | null;
   eventsPagination?: { total: number; page: number; pageSize: number; totalPages: number } | null;
   messages?: CaseTimelineMessage[] | null;
@@ -285,10 +285,11 @@ export function DeepCaseView({ tr, locale = "en", data, lineId, canViewMessages,
 
   const closed = data.phase === "CLOSED" || Boolean(data.closedAt || data.resolvedAt);
   const lines = data.lines ?? [];
+  const projections = new Map((data.lineProjections ?? []).map((entry) => [entry.lineId, entry]));
   const visibleMessages = canViewMessages && Array.isArray(data.messages) ? data.messages : [];
   const focusedLine = lineId !== null ? lines.find((line) => line.id === lineId) ?? null : null;
   const rawTarget = fromNotification ? (focusedLine ?? (lines.length === 1 ? lines[0] : null)) : null;
-  const projected = rawTarget && Array.isArray(data.lineProjections) ? data.lineProjections.find((entry) => entry.lineId === rawTarget.id) ?? null : null;
+  const projected = rawTarget ? projections.get(rawTarget.id) : null;
   const instructionTarget = rawTarget && projected ? { ...rawTarget, nextActionCode: projected.nextActionCode ?? rawTarget.nextActionCode, actionOwnerName: projected.actionOwnerName ?? rawTarget.actionOwnerName ?? null, replenishmentRetrieverName: projected.replenishmentRetrieverName ?? rawTarget.replenishmentRetrieverName ?? null } : rawTarget;
   const instructionKey = instructionTarget ? `${data.id}:${instructionTarget.id}:${instructionTarget.nextActionCode ?? ""}` : null;
   const instruction = !closed && instructionTarget && instructionKey !== dismissedInstructionKey ? briefInstructionForLine(instructionTarget) : null;
@@ -315,14 +316,15 @@ export function DeepCaseView({ tr, locale = "en", data, lineId, canViewMessages,
           {lines.map((line) => {
             const current = lineId !== null && line.id === lineId;
             const quantity = line.missingQuantity ?? line.quantity;
-            const stepperStage = closed ? "done" : stepperStageForLine(line);
+            const displayStatus = projections.get(line.id)?.displayStatus ?? line.displayStatus;
+            const stepperStage = closed ? "done" : stepperStageForLine({ ...line, displayStatus });
             const sharedLine: SharedCaseLine = {
               id: line.id,
               location: line.originalLocation || line.location || "—",
               sku: line.sku || "—",
               quantity: typeof quantity === "number" ? quantity : 0,
               state: closed ? "RESOLVED" : line.state || line.displayStatus || "OPEN",
-              displayStatus: closed ? "RESOLVED" : line.displayStatus,
+              displayStatus: closed ? "RESOLVED" : displayStatus,
               discoveredLocation: line.discoveredLocation,
               replenishmentState: line.replenishmentState,
             };
