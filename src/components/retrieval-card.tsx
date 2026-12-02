@@ -1,0 +1,40 @@
+"use client";
+
+import type { SharedTranslator } from "@/components/case-line-card";
+
+export type RetrievalItem = {
+  caseId: string;
+  lineId: string;
+  orderNumber: string;
+  discoveredLocation: string | null;
+  retrievalLocation: string;
+  sku: string;
+  quantity: number;
+  retrievalState: string;
+};
+
+export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
+  item: RetrievalItem;
+  tr: SharedTranslator;
+  busy: boolean;
+  onOpenCase: () => void;
+  onRetrieve: (result: "RETRIEVED" | "FAILED") => void;
+}) {
+  return (
+    <article className="check-card">
+      <div className="check-card-head">
+        <strong>{tr("orderLabel")} {item.orderNumber}</strong>
+        <span>{tr(item.retrievalState === "FAILED" ? "retrievalFailed" : "retrievalPending")}</span>
+      </div>
+      <p className="check-card-item">
+        <strong>{item.discoveredLocation ? `${tr("newLocation")} · ` : ""}{item.retrievalLocation}</strong>
+        <span>{item.sku} ×{item.quantity}</span>
+      </p>
+      <button className="check-detail-button" type="button" disabled={busy} onClick={onOpenCase}>{tr("openCase")}</button>
+      <div className="check-card-actions">
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => onRetrieve("FAILED")}>{tr("reportRetrievalFailed")}</button>
+        <button className="primary-button" type="button" disabled={busy} onClick={() => onRetrieve("RETRIEVED")}>{tr("confirmRetrieved")}</button>
+      </div>
+    </article>
+  );
+}

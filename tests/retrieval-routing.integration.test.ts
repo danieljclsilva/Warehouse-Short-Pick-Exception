@@ -16,6 +16,8 @@ import { PATCH as phaseRoute } from "../src/app/api/cases/[id]/phase/route";
 import { POST as responsibilityRoute } from "../src/app/api/cases/[id]/responsibility/route";
 import { POST as discoveredLocationRoute } from "../src/app/api/cases/[id]/lines/[lineId]/discovered-location/route";
 import { PATCH as retrievalAssignmentRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieval-assignment/route";
+import { POST as confirmRetrievalRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieve/route";
+import { GET as retrievalsRoute } from "../src/app/api/retrievals/route";
 import { GET as getConfigurationRoute, PATCH as patchConfigurationRoute } from "../src/app/api/admin/configuration/route";
 import { GET as notificationsRoute } from "../src/app/api/notifications/route";
 import { rerouteCaseRetrievals } from "../src/server/retrieval-routing";
@@ -74,6 +76,15 @@ describeDatabase("Retrieval routing convergence (F3/F4/F9) against PostgreSQL", 
   async function lineFor(lineId: string) {
     const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, lineId));
     return line!;
+  }
+
+  async function retrieveList(cookie: string) {
+    const response = await retrievalsRoute(request("/api/retrievals", "GET", undefined, cookie));
+    expect(response.status).toBe(200);
+    return z.object({ retrievals: z.array(z.object({
+      lineId: z.uuid(), originalLocation: z.string(), discoveredLocation: z.string().nullable(),
+      retrievalLocation: z.string(), retrievalState: z.string(),
+    })) }).parse(await response.json()).retrievals;
   }
 
   async function setConfig(values: Record<string, unknown>) {
@@ -146,6 +157,30 @@ describeDatabase("Retrieval routing convergence (F3/F4/F9) against PostgreSQL", 
       await claimAndComplete(stagedFirst, code === "FOUND" ? { code, discoveredLocation: "09.rr.2" } : { code });
       expect((await lineFor(stagedFirst.lineId)).retrievalResponsibleUserId).toBe(resolverId);
     }
+  });
+
+  it("lists the current location for the assigned picker and supports confirming a retry from the queue", async () => {
+    await setConfig({ CHECKER_RETRIEVAL_DURING_PICKING_ENABLED: false });
+    const item = await makeCase("26");
+    const original = await makeCase("27");
+    const path = `/api/cases/${item.caseId}/lines/${item.lineId}`;
+    const params = Promise.resolve({ id: item.caseId, lineId: item.lineId });
+    const report = await discoveredLocationRoute(request(`${path}/discovered-location`, "POST", { location: "09.rr.7" }, checkerCookie), { params });
+    expect(report.status).toBe(201);
+    await claimAndComplete(original, { code: "FOUND_AT_ORIGINAL" });
+
+    expect(await retrieveList(pickerCookie)).toEqual(expect.arrayContaining([
+      { lineId: item.lineId, originalLocation: "01.RT.26", discoveredLocation: "09.RR.7", retrievalLocation: "09.RR.7", retrievalState: "PENDING" },
+      { lineId: original.lineId, originalLocation: "01.RT.27", discoveredLocation: null, retrievalLocation: "01.RT.27", retrievalState: "PENDING" },
+    ]));
+    expect(await retrieveList(checkerCookie)).not.toContainEqual(expect.objectContaining({ lineId: item.lineId }));
+    const confirm = (result: "FAILED" | "RETRIEVED", cookie: string) =>
+      confirmRetrievalRoute(request(`${path}/retrieve`, "POST", { result }, cookie), { params });
+    expect((await confirm("RETRIEVED", checkerCookie)).status).toBe(403);
+    expect((await confirm("FAILED", pickerCookie)).status).toBe(200);
+    expect(await retrieveList(pickerCookie)).toContainEqual(expect.objectContaining({ lineId: item.lineId, retrievalLocation: "09.RR.7", retrievalState: "FAILED" }));
+    expect((await confirm("RETRIEVED", pickerCookie)).status).toBe(200);
+    expect(await retrieveList(pickerCookie)).not.toContainEqual(expect.objectContaining({ lineId: item.lineId }));
   });
 
   it("returns to picking on the eligible picker and sends the mandatory alert", async () => {

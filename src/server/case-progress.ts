@@ -39,7 +39,7 @@ export async function listMyRetrievals(auth: AuthContext, options: { page?: numb
   const where = and(eq(shortPickLines.retrievalResponsibleUserId, auth.user.id),
     inArray(shortPickLines.retrievalState, ["PENDING", "IN_PROGRESS", "FAILED"]),
     ne(shortPickLines.state, "RESOLVED"), ne(shortPickLines.state, "CANCELLED"),
-    sql`(${shortPickLines.state} = 'FOUND' OR ${shortPickLines.state} = 'OPEN' OR ${shortPickLines.state} = 'CHECKING' OR ${shortPickLines.replenishmentState} = 'COMPLETED')`,
+    sql`(${shortPickLines.state} = 'FOUND' OR ${shortPickLines.replenishmentState} = 'COMPLETED')`,
     sql`${orderCases.phase} <> 'CLOSED'`);
   const db = getDb();
   const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(shortPickLines)

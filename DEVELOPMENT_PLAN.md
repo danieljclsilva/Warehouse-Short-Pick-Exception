@@ -471,3 +471,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - The line badge shows the recorded Not found or Wrong location outcome while the case is open. Read-only notification views show Awaiting follow-up, and staff with `ASSIGN_CHECK` can explicitly request another check. When a replacement enters the queue, the line shows Check needed and the original outcome stays in the timeline.
 - Verified the completion and request in the local browser, including the empty queue after completion and the new status after the request. Regression tests cover the queue, permission gate, read-only view, and labels in English, Dutch, Polish, and Spanish.
 - All 508 tests passed on a fresh PostgreSQL 16 database. Type checking, lint, migration validation and application, and application and worker builds passed. The change needs no new migration. Verification is local.
+
+## Phase 3 retrieval cards (2026-12-03)
+
+- My Work shows assigned retrievals as cards with the current retrieval location, SKU, and quantity. Cards refresh as locations are reported. Staff can record a failed attempt or confirm retrieval on the card. Assignments uses the same card, and retrieval notifications prefer the pickup location when both locations are present.
+- Chrome at 1280 × 900 and 390 × 844 verified live discovery, failure, retry, and confirmation from My Work. The card also rendered in Assignments. A notification fixture verified location precedence. The API regression covers assignment access and the original-location fallback.
+- All 509 tests passed on disposable PostgreSQL 16. Type checking, lint, migration validation and application, and application and worker builds passed. No new migration is needed. Verification was local.
