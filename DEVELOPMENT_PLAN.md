@@ -1,3 +1,9 @@
+## Location suggestion touch fix — 2026-12-02
+
+- The shared location picker keeps its options available when a tap blurs the field before the click. Tapping or pressing Enter fills the field. The tinted panel uses wider suggestion buttons with chevrons and shows a localized “Suggestion applied” confirmation beneath the field.
+- Chrome via Playwright at 390 × 664 and 1440 × 1000 verified the early-blur regression, touch and keyboard selection, chained suggestions, manual location normalization, all four languages, and saving the selected location in a local short-pick report. The Browser skill was unavailable. Physical-device Safari and installed PWA verification remain open.
+- All 506 tests passed against a freshly migrated disposable PostgreSQL database. Strict type checking, ESLint, production and worker builds, Drizzle checks, and critical HTTP workflows A–F passed. This fix requires no schema migration.
+
 ## Error-log display name and fork collaboration — 2026-10-28
 
 - Adopted coworker commit `df8bbb0a4a093bf3f8945465dcbb797961d2b627` as the branch ancestor, preserving its authorship and exact commit ID. Added `by` (the signed-in actor's display name) to the documented one-way handoff contract. No new API, environment variable, schema, migration, or receiving-app acknowledgement is required.

@@ -59,15 +59,18 @@ type ScanInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onC
 
 export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, fieldLabel, id, onBlur, onFocus, onKeyDown, ...inputProps }: ScanInputProps) {
   const suggestionId = useId();
-  const [locationFocused, setLocationFocused] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [selectedSuggestion, setSelectedSuggestion] = useState(-1);
+  const [appliedLocation, setAppliedLocation] = useState<string | null>(null);
   const suggestions = scanKind === "location" ? suggestWarehouseLocations(value) : [];
-  const showSuggestions = locationFocused && suggestions.length > 0;
+  const showSuggestions = suggestionsOpen && !inputProps.disabled && suggestions.length > 0;
   const [open, setOpen] = useState(false);
   const [supported, setSupported] = useState(false);
   const [error, setError] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const suggestionPanelRef = useRef<HTMLDivElement | null>(null);
+  const suggestionPointerRef = useRef(false);
   const generationRef = useRef(0);
   const cleanupRef = useRef<() => void>(() => undefined);
   const onChangeRef = useRef(onChange);
@@ -81,6 +84,28 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
     kindRef.current = scanKind;
     trRef.current = tr;
   });
+
+  useEffect(() => {
+    if (!showSuggestions) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      // Touch can blur the input without naming a new focus target before the click.
+      suggestionPointerRef.current = suggestionPanelRef.current?.contains(event.target) ?? false;
+      const input = inputRef.current;
+      if (suggestionPointerRef.current || event.target === input) return;
+      setSuggestionsOpen(false);
+      setSelectedSuggestion(-1);
+      if (input && document.activeElement !== input) {
+        const normalized = normalizeWarehouseLocation(input.value);
+        if (normalized !== input.value) onChangeRef.current(normalized);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      suggestionPointerRef.current = false;
+    };
+  }, [showSuggestions]);
 
   const openScanner = () => {
     setError("");
@@ -98,15 +123,19 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
   };
 
   const selectLocation = (location: string) => {
+    suggestionPointerRef.current = false;
     onChange(location);
+    setAppliedLocation(location);
     setSelectedSuggestion(-1);
     inputRef.current?.focus();
   };
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
-    setLocationFocused(false);
-    setSelectedSuggestion(-1);
-    if (scanKind === "order" || scanKind === "location" || scanKind === "sku") {
+    const choosingLocation = scanKind === "location" && (suggestionPointerRef.current
+      || suggestionPanelRef.current?.contains(event.relatedTarget));
+    if (!choosingLocation) {
+      setSuggestionsOpen(false);
+      setSelectedSuggestion(-1);
       const normalized = normalizeScannedValue(event.currentTarget.value, scanKind);
       if (normalized !== event.currentTarget.value) onChange(normalized);
     }
@@ -114,14 +143,20 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    suggestionPointerRef.current = false;
     if (showSuggestions && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      setSelectedSuggestion((current) => current < 0 ? (event.key === "ArrowDown" ? 0 : suggestions.length - 1) : (current + (event.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = selectedSuggestion < 0
+        ? (step === 1 ? 0 : suggestions.length - 1)
+        : (selectedSuggestion + step + suggestions.length) % suggestions.length;
+      setSelectedSuggestion(next);
+      document.getElementById(`${suggestionId}-${next}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (showSuggestions && event.key === "Escape") {
       event.preventDefault();
-      setLocationFocused(false);
+      setSuggestionsOpen(false);
       setSelectedSuggestion(-1);
       return;
     }
@@ -260,12 +295,14 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
           aria-describedby={[inputProps["aria-describedby"], scanKind === "location" ? `${suggestionId}-hint` : null].filter(Boolean).join(" ") || undefined}
           aria-autocomplete={scanKind === "location" ? "list" : undefined}
           aria-expanded={scanKind === "location" ? showSuggestions : undefined}
-          aria-controls={scanKind === "location" ? suggestionId : undefined}
+          aria-controls={showSuggestions ? suggestionId : undefined}
           aria-activedescendant={showSuggestions && selectedSuggestion >= 0 ? `${suggestionId}-${selectedSuggestion}` : undefined}
-          onFocus={(event) => { setLocationFocused(true); onFocus?.(event); }}
+          onFocus={(event) => { setSuggestionsOpen(true); onFocus?.(event); }}
           onChange={(event) => {
+            suggestionPointerRef.current = false;
             setSelectedSuggestion(-1);
-            setLocationFocused(true);
+            setAppliedLocation(null);
+            setSuggestionsOpen(true);
             const raw = event.target.value;
             const formatted = scanKind === "location" ? formatLocationInput(raw) : scanKind === "sku" ? raw.toUpperCase() : raw;
             const caret = event.target.selectionStart;
@@ -278,10 +315,14 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
         </button>
       </div>
       {scanKind === "location" && <>
-        {showSuggestions && <div id={suggestionId} className="location-suggestions" role="listbox" aria-label={tr("locationSuggestions")}>
-          {suggestions.map((location, index) => <button key={location} id={`${suggestionId}-${index}`} type="button" role="option" aria-selected={index === selectedSuggestion} tabIndex={-1}
-            onPointerDown={(event) => event.preventDefault()} onClick={() => selectLocation(location)}>{location}</button>)}
+        {showSuggestions && <div ref={suggestionPanelRef} className="location-suggestion-panel">
+          <div id={`${suggestionId}-title`} className="location-suggestion-title">{tr("locationSuggestions")}</div>
+          <div id={suggestionId} className="location-suggestions" role="listbox" aria-labelledby={`${suggestionId}-title`}>
+            {suggestions.map((location, index) => <button key={location} id={`${suggestionId}-${index}`} type="button" role="option" aria-selected={index === selectedSuggestion} tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => selectLocation(location)}>{location}</button>)}
+          </div>
         </div>}
+        <div role="status">{appliedLocation === value && <span className="location-suggestion-applied">{tr("locationSuggestionApplied")}</span>}</div>
         <small id={`${suggestionId}-hint`} className="location-format-hint">{tr("locationFormatHint")}</small>
       </>}
       </div>
