@@ -485,3 +485,21 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - Dashboard staging asks the worker to confirm physical placement. Reopening queues only the selected lines and requires confirmed placement for staged reopening. The server saves the staging location and timestamp with the reopen event.
 - In Checks detail, workers can complete their own checks. Retrieval controls reflect line ownership and the existing override grant. Closed cases omit the note composer. My Work refreshes open cases when the tab is visible and online.
 - Verification passed on disposable PostgreSQL 16. All 511 tests, lint, type checking, Drizzle validation and fresh migration application, application and worker builds, six critical HTTP flows, and eleven HTTP security checks passed. Chrome at 1280 × 900 and 390 × 844 reproduced and verified all seven corrections against the optimized build. No new migration is needed. Physical scanners, real push delivery, and production warehouse data were outside local verification.
+
+## Seasonal appearance (2026-12-03)
+
+- The Christmas palette defaults on from December 1 through December 26 in Europe/Amsterdam. The localized toggle saves a browser-level opt-out for that season. At Amsterdam midnight on December 27 the regular Light, Dark, or System appearance returns and the Christmas toggle hides, including in an open tab.
+- Shared colors cover signed-out and signed-in screens, forms, messages, status indicators, menus, charts, and dialogs in both light and dark mode. Case closure, invite revocation, and photo removal use accessible in-app confirmation dialogs. Browser and OS surfaces such as native push notifications use system styling.
+- Browser verification covered login, registration, workspace, case messages, notifications, cross-tab preference sync, and a simulated Amsterdam midnight rollover. The 390 px case dialog supported keyboard dismissal, restored focus, and confirmed a local case close. All four translated toggles fit the 320 px login layout.
+- All 519 tests passed on disposable PostgreSQL 16. Lint, type checking, migration validation and application, application and worker builds, six critical HTTP flows, and eleven HTTP security checks passed. The change needs no new migration. Verification was local. The photo-removal and invite-revocation dialog paths were not exercised in the browser.
+
+### Workspace Christmas decorations
+
+- The signed-in workspace uses brighter cranberry and evergreen, a string of lights, a decorated tree in the sidebar, and candy-cane trim on dialogs and notices. The generated tree illustration is bundled as a 74 KB WebP asset.
+- The toggle shows only the tree icon. It keeps its translated accessible label, pressed state, keyboard support, and 44 × 44 pixel target. The same seasonal window and persisted preference govern all decorations.
+- All 519 tests, lint, type checking, Drizzle validation and clean PostgreSQL 16 migration application, and application and worker builds passed. Chrome checked the decorated workspace in light and dark mode, the mobile layout at 390 and 320 px, the case confirmation dialog, and keyboard toggling followed by reload. Verification was local.
+
+- The signed-in desktop and mobile workspaces now share an illustrated evergreen garland with bows, baubles, and candy canes. Confirmation dialogs reuse the garland. A four-second snow flurry stays inside the workspace banner and becomes static when reduced motion is enabled.
+- All 519 tests passed again on disposable PostgreSQL 16. Lint, type checking, migration checks and application, and application and worker builds passed. Chrome verified the new artwork in both appearances, at 390 and 320 px, and in the confirmation dialog. Browser checks also covered reduced motion and opt-out persistence. Verification was local.
+
+- The workspace banner leaves its center open for the snow flurry and keeps the garland at the edges. The illustrated tree stays in the sidebar. Chrome verified the open center, side garlands, sidebar tree, and keyboard toggle in light and dark mode at desktop and mobile widths.

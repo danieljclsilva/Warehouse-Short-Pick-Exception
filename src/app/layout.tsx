@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PwaServiceWorker } from "@/components/pwa-service-worker";
 import { THEME_INIT_SCRIPT } from "@/components/theme";
+import { ThemeProvider } from "@/components/theme-picker";
 import "./globals.css";
+import "./christmas.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -42,7 +44,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col"><PwaServiceWorker />{children}</body>
+      <body className="min-h-full flex flex-col"><PwaServiceWorker /><ThemeProvider>{children}</ThemeProvider></body>
     </html>
   );
 }

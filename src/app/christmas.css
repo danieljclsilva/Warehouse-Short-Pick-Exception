@@ -1,0 +1,367 @@
+:root[data-christmas="true"] {
+  --canvas: #fbf3e5;
+  --surface: #fffcf4;
+  --input: #fffefa;
+  --hover: #f3ead9;
+  --ink: #172e24;
+  --ink-soft: #3a5546;
+  --muted: #506356;
+  --line: #e4d7c3;
+  --line-strong: #a39781;
+  --green: #10623c;
+  --green-hover: #094e2e;
+  --green-wash: #e0f0e2;
+  --coral: #b11735;
+  --coral-wash: #ffebed;
+  --warn-ink: #70491e;
+  --warn-line: #cfac6f;
+  --warn-wash: #fff3d8;
+  --error-ink: #901630;
+  --error-line: #e2a1ab;
+  --tone-mint: #2b8156;
+  --tone-amber: #ab762a;
+  --tone-rose: #b11735;
+  --nav-ink: #415a4b;
+  --placeholder: #657369;
+  --focus-ring: #97551a;
+  --backdrop: rgb(8 35 23 / 62%);
+  --shadow-strong: rgb(19 41 29 / 24%);
+  --auth-intro: #e6eee2;
+  --brand-dot: #efb440;
+
+  --christmas-red: #b01532;
+  --christmas-pine: #083322;
+  --christmas-gold: #ffd273;
+  --christmas-cream: #fff5df;
+  --christmas-tree: url("/christmas-tree.webp");
+  --christmas-garland: url("/christmas-garland.webp");
+  --christmas-trim-height: 7px;
+  --christmas-trim: repeating-linear-gradient(
+    125deg,
+    var(--christmas-red) 0 11px,
+    var(--christmas-cream) 11px 20px,
+    #15744b 20px 24px,
+    var(--christmas-cream) 24px 32px
+  );
+  --christmas-lights:
+    radial-gradient(circle at 9px 5px, #ffdb71 0 2.5px, #ffb82a48 3.5px, transparent 5px) top left / 80px 12px repeat-x,
+    radial-gradient(circle at 29px 7px, #ff9294 0 2px, #ff929444 3px, transparent 4.5px) top left / 80px 12px repeat-x,
+    radial-gradient(circle at 49px 7px, #8ff5a9 0 2px, #8ff5a944 3px, transparent 4.5px) top left / 80px 12px repeat-x,
+    radial-gradient(circle at 69px 5px, #fff5df 0 2px, #fff5df44 3px, transparent 4.5px) top left / 80px 12px repeat-x,
+    linear-gradient(#ffe4af55, #ffe4af55) top 3px left / 100% 1px no-repeat;
+}
+
+:root[data-theme="dark"][data-christmas="true"] {
+  --canvas: #101c15;
+  --surface: #182b21;
+  --input: #22372a;
+  --hover: #2b4234;
+  --ink: #faf1df;
+  --ink-soft: #d3e2d4;
+  --muted: #adc2b2;
+  --line: #394e3e;
+  --line-strong: #728775;
+  --green: #79d99c;
+  --green-hover: #a3edb8;
+  --green-wash: #213e2c;
+  --coral: #ff8f9e;
+  --coral-wash: #4a2631;
+  --warn-ink: #f5cd8a;
+  --warn-line: #9c7949;
+  --warn-wash: #352c20;
+  --error-ink: #ffc0ca;
+  --error-line: #ac6573;
+  --tone-mint: #79d99c;
+  --tone-amber: #e3b46e;
+  --tone-rose: #ff8f9e;
+  --nav-ink: #c1d3c5;
+  --placeholder: #a0b3a5;
+  --focus-ring: #e3b46e;
+  --backdrop: rgb(6 17 10 / 70%);
+  --shadow-strong: rgb(6 17 10 / 60%);
+  --auth-intro: #172a20;
+}
+
+.christmas-toggle, .sidebar-christmas-art, .workspace-christmas-banner {
+  display: none;
+}
+
+.christmas-toggle {
+  position: relative;
+  isolation: isolate;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.christmas-toggle::before {
+  position: absolute;
+  z-index: -1;
+  inset: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--input);
+  content: "";
+}
+
+.christmas-toggle:hover::before {
+  background: var(--hover);
+}
+
+.christmas-tree-ornaments {
+  visibility: hidden;
+}
+
+:root[data-christmas-season="true"] .christmas-toggle {
+  display: inline-grid;
+}
+
+:root[data-christmas-season="true"] .auth-controls {
+  align-items: flex-end;
+}
+
+:root[data-christmas-season="true"] .auth-controls :is(.theme-field, .language-field) {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+:root[data-christmas="true"] .christmas-toggle {
+  color: var(--christmas-gold);
+}
+
+:root[data-christmas="true"] .christmas-toggle::before {
+  border-color: #e2b55f;
+  background: #09422c;
+}
+
+:root[data-christmas="true"] .christmas-toggle:hover::before {
+  background: #0e593b;
+}
+
+:root[data-christmas="true"] .christmas-tree-boughs {
+  fill: #29884c;
+  stroke: #b0ebae;
+}
+
+:root[data-christmas="true"] .christmas-tree-ornaments {
+  visibility: visible;
+}
+
+:root[data-christmas="true"] .topbar {
+  --focus-ring: var(--christmas-gold);
+  padding-top: 12px;
+  border-bottom: 7px solid transparent;
+  background:
+    var(--christmas-lights),
+    var(--christmas-trim) bottom / 100% var(--christmas-trim-height) no-repeat,
+    linear-gradient(105deg, #850e28, #b01532 58%, #920e29);
+  background-origin: border-box;
+}
+
+:root[data-christmas="true"] .topbar :is(.breadcrumb, .breadcrumb-divider, .breadcrumb strong, .theme-field, .language-field) {
+  color: var(--christmas-cream);
+}
+
+:root[data-christmas="true"] .mobile-menu-button span {
+  background-color: var(--christmas-cream);
+}
+
+:root[data-christmas="true"] .mobile-menu-button:hover {
+  background: #660e26;
+}
+
+:root[data-christmas="true"] .sidebar {
+  --ink: #fff5df;
+  --muted: #c3dbc3;
+  --nav-ink: #e0eee0;
+  --line: #326852;
+  --hover: #15583d;
+  --green: #ffe4a0;
+  --green-wash: #1b6648;
+  --focus-ring: var(--christmas-gold);
+  --coral: #b01532;
+  --on-coral: #fff5df;
+  background:
+    var(--christmas-lights),
+    linear-gradient(155deg, #105137, var(--christmas-pine) 72%);
+}
+
+:root[data-christmas="true"] .sidebar .nav-item-active {
+  color: var(--christmas-cream);
+  background: #a41430;
+  box-shadow: inset 3px 0 var(--christmas-gold);
+}
+
+:root[data-christmas="true"] .sidebar-christmas-art {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 245px;
+  background: var(--christmas-tree) center bottom / auto 124% no-repeat;
+  mask-image: radial-gradient(ellipse at center, #000 58%, transparent 78%);
+  mix-blend-mode: lighten;
+}
+
+:root[data-christmas="true"] .workspace-christmas-banner {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  overflow: hidden;
+  height: clamp(90px, 11vh, 118px);
+  flex-shrink: 0;
+  border-bottom: 2px solid #c29446;
+  background:
+    radial-gradient(ellipse at center, #185338, transparent 44%),
+    linear-gradient(90deg, #05291c, #0b3e2a 26% 74%, #05291c);
+  box-shadow: 0 4px 16px var(--shadow-strong);
+  pointer-events: none;
+}
+
+:root[data-christmas="true"] .workspace-content {
+  padding-top: 32px;
+}
+
+.workspace-christmas-banner::before,
+.workspace-christmas-banner::after {
+  position: absolute;
+  inset-block: 0;
+  width: 42%;
+  background: var(--christmas-garland) left 54% / clamp(145px, 26vw, 380px) auto no-repeat;
+  content: "";
+}
+
+.workspace-christmas-banner::before {
+  inset-inline-start: 0;
+}
+
+.workspace-christmas-banner::after {
+  inset-inline-end: 0;
+  transform: scaleX(-1);
+}
+
+.christmas-snow {
+  position: absolute;
+  z-index: 1;
+  inset: -42px 0 0;
+  background:
+    radial-gradient(circle at 20px 19px, #fff5dfc2 0 1.2px, transparent 2.2px) 0 0 / 131px 53px,
+    radial-gradient(circle at 57px 31px, #ffffffa6 0 .75px, transparent 1.5px) 0 0 / 103px 61px,
+    radial-gradient(circle at 78px 12px, #ffd273ad 0 1px, transparent 2px) 0 0 / 149px 47px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .christmas-snow {
+    animation: christmas-flurry 4s ease-out both;
+  }
+}
+
+@keyframes christmas-flurry {
+  from { transform: translate(-9px, 0); }
+  to { transform: translate(0, 38px); }
+}
+
+:root[data-christmas="true"] :is(.profile-dialog, .case-overlay, .scan-dialog) {
+  background-image: var(--christmas-trim);
+  background-repeat: no-repeat;
+  background-size: 100% var(--christmas-trim-height);
+}
+
+:root[data-christmas="true"] .confirm-dialog {
+  background-image: var(--christmas-trim), var(--christmas-garland);
+  background-position: top, right 10px top 9px;
+  background-size: 100% var(--christmas-trim-height), auto 42px;
+}
+
+:root[data-christmas="true"] .confirm-dialog h2 {
+  padding-inline-end: 62px;
+}
+
+:root[data-christmas="true"] :is(.form-alert, .invite-message, .profile-message, .check-notice, .scan-alert) {
+  background-image: var(--christmas-trim);
+  background-repeat: no-repeat;
+  background-size: 5px 100%;
+}
+
+:root[data-christmas="true"] .auth-intro {
+  background-image:
+    radial-gradient(circle at 85% 22%, #b97933 0 2px, transparent 3px),
+    radial-gradient(circle at 93% 26%, var(--coral) 0 2px, transparent 3px),
+    radial-gradient(circle at 89% 31%, #b97933 0 1px, transparent 2px),
+    radial-gradient(ellipse at 100% 0%, var(--surface), transparent 60%);
+}
+
+:root[data-christmas="true"] .auth-panel {
+  background-image: linear-gradient(90deg, var(--green) 0 58%, #b97933 58% 64%, var(--coral) 64%);
+  background-repeat: no-repeat;
+  background-size: 100% 3px;
+}
+
+@media (max-width: 760px) {
+  :root[data-christmas="true"] .topbar {
+    height: 64px;
+    min-height: 64px;
+    padding-inline: 12px;
+    gap: 6px;
+  }
+
+  :root[data-christmas="true"] .topbar-actions {
+    gap: 4px;
+    margin-inline-start: auto;
+  }
+
+  :root[data-christmas="true"] .topbar-actions .theme-field select {
+    width: 87px;
+    min-width: 0;
+    padding-inline: 7px 12px;
+  }
+
+  :root[data-christmas="true"] .topbar-actions .language-field select {
+    width: 100px;
+    min-width: 0;
+    padding-inline: 7px 12px;
+  }
+
+  :root[data-christmas="true"] .workspace-content {
+    padding-top: 22px;
+  }
+
+  :root[data-christmas="true"] .workspace-christmas-banner {
+    height: 86px;
+  }
+}
+
+@media (max-width: 360px) {
+  :root[data-christmas="true"] .topbar .breadcrumb {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  :root[data-christmas-season="true"] .auth-panel-top .brand-mark-small {
+    width: 24px;
+  }
+
+  :root[data-christmas-season="true"] .auth-controls {
+    gap: 6px;
+  }
+
+  :root[data-christmas-season="true"] .auth-controls .theme-field select {
+    min-width: 0;
+    width: 93px;
+    padding-inline: 8px 14px;
+  }
+
+  :root[data-christmas-season="true"] .auth-controls .language-field select {
+    min-width: 0;
+    width: 110px;
+    padding-inline: 8px 14px;
+  }
+}

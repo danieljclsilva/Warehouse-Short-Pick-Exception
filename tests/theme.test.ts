@@ -2,13 +2,17 @@ import { createElement } from "react";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { renderToString } from "react-dom/server";
-import { ThemePicker } from "@/components/theme-picker";
+import { ThemePicker, ThemeProvider } from "@/components/theme-picker";
 import {
+  CHRISTMAS_DARK_META_COLOR,
+  CHRISTMAS_LIGHT_META_COLOR,
+  CHRISTMAS_OPT_OUT_KEY,
   THEME_DARK_META_COLOR,
   THEME_INIT_SCRIPT,
   THEME_LIGHT_META_COLOR,
   THEME_STORAGE_KEY,
   applyResolvedTheme,
+  getChristmasSeason,
   getThemeStorage,
   parseThemeChoice,
   persistThemeChoice,
@@ -38,6 +42,19 @@ describe("resolveTheme", () => {
   it("follows prefers-color-scheme for system", () => {
     expect(resolveTheme("system", true)).toBe("dark");
     expect(resolveTheme("system", false)).toBe("light");
+  });
+});
+
+describe("Christmas season in Amsterdam", () => {
+  it.each([
+    ["2026-11-30T22:59:59Z", null],
+    ["2026-11-30T23:00:00Z", "2026"],
+    ["2026-12-26T22:59:59Z", "2026"],
+    ["2026-12-26T23:00:00Z", null],
+    ["2027-01-01T00:00:00Z", null],
+    ["2027-12-01T00:00:00Z", "2027"],
+  ])("resolves %s to %s", (instant, expected) => {
+    expect(getChristmasSeason(new Date(instant))).toBe(expected);
   });
 });
 
@@ -122,6 +139,14 @@ describe("theme persistence contract", () => {
       expect(root.dataset.theme).toBe("dark");
       expect(root.style.colorScheme).toBe("dark");
       expect(setAttribute).toHaveBeenCalledWith("content", THEME_DARK_META_COLOR);
+      applyResolvedTheme("light", true, true);
+      expect(root.dataset).toEqual({ theme: "light", christmasSeason: "true", christmas: "true" });
+      expect(setAttribute).toHaveBeenLastCalledWith("content", CHRISTMAS_LIGHT_META_COLOR);
+      applyResolvedTheme("dark", true, false);
+      expect(root.dataset).toEqual({ theme: "dark", christmasSeason: "true" });
+      applyResolvedTheme("dark");
+      expect(root.dataset).toEqual({ theme: "dark" });
+      expect(setAttribute).toHaveBeenLastCalledWith("content", THEME_DARK_META_COLOR);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -129,50 +154,68 @@ describe("theme persistence contract", () => {
 });
 
 describe("boot script behavior", () => {
-  function runBootScript({ stored, prefersDark }: { stored: string | null; prefersDark: boolean }) {
-    const state = { theme: undefined as string | undefined, colorScheme: undefined as string | undefined };
+  function runBootScript({ stored, prefersDark, optOut, now = "2026-11-30T10:00:00Z" }: {
+    stored: string | null;
+    prefersDark: boolean;
+    optOut?: string;
+    now?: string;
+  }) {
+    const dataset: Record<string, string> = {};
+    const style: Record<string, string> = {};
     const metaContents: string[] = [];
     const sandbox = {
+      Date: class extends Date { constructor() { super(now); } },
       window: {
         localStorage: {
-          getItem: () => stored,
+          getItem: (key: string) => key === CHRISTMAS_OPT_OUT_KEY ? optOut : stored,
         },
         matchMedia: () => ({ matches: prefersDark }),
       },
       document: {
         documentElement: {
-          dataset: {
-            set theme(value: string) {
-              state.theme = value;
-            },
-          },
-          style: {
-            set colorScheme(value: string) {
-              state.colorScheme = value;
-            },
-          },
+          dataset,
+          style,
           querySelectorAll: () => [{ setAttribute: (_: string, value: string) => metaContents.push(value) }],
         },
       },
     };
     vm.createContext(sandbox);
     vm.runInContext(THEME_INIT_SCRIPT, sandbox);
-    return { state, metaContents };
+    return { dataset, style, metaContents };
   }
 
   it("applies the stored choice before paint", () => {
-    const { state, metaContents } = runBootScript({ stored: "dark", prefersDark: false });
-    expect(state.theme).toBe("dark");
-    expect(state.colorScheme).toBe("dark");
+    const { dataset, style, metaContents } = runBootScript({ stored: "dark", prefersDark: false });
+    expect(dataset.theme).toBe("dark");
+    expect(style.colorScheme).toBe("dark");
     expect(metaContents).toContain(THEME_DARK_META_COLOR);
   });
 
   it("tracks the OS preference for system and falls back safely without storage", () => {
     const dark = runBootScript({ stored: "system", prefersDark: true });
-    expect(dark.state.theme).toBe("dark");
+    expect(dark.dataset.theme).toBe("dark");
     const light = runBootScript({ stored: null, prefersDark: false });
-    expect(light.state.theme).toBe("light");
+    expect(light.dataset.theme).toBe("light");
     expect(light.metaContents).toContain(THEME_LIGHT_META_COLOR);
+  });
+
+  it("defaults to the seasonal palette before paint without changing light or dark mode", () => {
+    const result = runBootScript({ stored: "system", prefersDark: true, now: "2026-12-26T22:59:59Z" });
+    expect(result.dataset).toEqual({ theme: "dark", christmasSeason: "true", christmas: "true" });
+    expect(result.style.colorScheme).toBe("dark");
+    expect(result.metaContents).toEqual([CHRISTMAS_DARK_META_COLOR]);
+  });
+
+  it("honors an opt-out for its own season and restores the regular theme at the cutoff", () => {
+    const preferences = { stored: "light", prefersDark: true, optOut: "2026" };
+    const optedOut = runBootScript({ ...preferences, now: "2026-12-26T22:59:59Z" });
+    expect(optedOut.dataset).toEqual({ theme: "light", christmasSeason: "true" });
+    expect(optedOut.metaContents).toEqual([THEME_LIGHT_META_COLOR]);
+    const ended = runBootScript({ ...preferences, optOut: undefined, now: "2026-12-26T23:00:00Z" });
+    expect(ended.dataset).toEqual({ theme: "light" });
+    expect(ended.metaContents).toEqual([THEME_LIGHT_META_COLOR]);
+    const nextSeason = runBootScript({ ...preferences, now: "2027-12-02T00:00:00Z" });
+    expect(nextSeason.dataset.christmas).toBe("true");
   });
 
   it("never throws in restricted browsing contexts", () => {
@@ -195,9 +238,11 @@ describe("boot script behavior", () => {
 
 describe("ThemePicker server render", () => {
   it("renders a deterministic initial selection for SSR and first client paint", () => {
-    const html = renderToString(createElement(ThemePicker, { tr: () => "label" }));
+    const html = renderToString(createElement(ThemeProvider, null, createElement(ThemePicker, { tr: (key) => key })));
     // Hydration-safe default: same markup on server and first client render;
     // the stored choice syncs after mount while the boot script holds paint.
     expect(html).toContain('value="system"');
+    expect(html).toContain('aria-label="christmasTheme" aria-pressed="false"');
+    expect(html).not.toContain('>christmasTheme<');
   });
 });
