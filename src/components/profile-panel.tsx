@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import type { Locale, MessageKey } from "@/i18n/messages";
 import { hasHighPrivilegeAccess, type Role } from "@/domain/permissions";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type Profile = {
   id: string;
@@ -30,6 +31,7 @@ export function ProfilePanel({ locale, tr, onLanguageChange, onProfileSaved }: P
   const [confirmSecret, setConfirmSecret] = useState("");
   const [targetType, setTargetType] = useState<"PIN" | "PASSWORD">("PIN");
   const [warningDismissed, setWarningDismissed] = useState(false);
+  const [confirmPhotoRemoval, setConfirmPhotoRemoval] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,7 +78,6 @@ export function ProfilePanel({ locale, tr, onLanguageChange, onProfileSaved }: P
   };
 
   const removePhoto = async () => {
-    if (!window.confirm(tr("removePhotoConfirm"))) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/profile/photo", { method: "DELETE", credentials: "same-origin" });
@@ -160,8 +161,11 @@ export function ProfilePanel({ locale, tr, onLanguageChange, onProfileSaved }: P
           <label className="form-field"><span>{tr("choosePhoto")}</span><input id="profile-photo-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setPhoto(event.target.files?.[0] || null)} /></label>
           <button className="secondary-button" type="submit" disabled={busy || !photo}>{busy ? tr("uploadingPhoto") : tr("uploadPhoto")}</button>
         </form>
-        {profile.profilePhotoStatus !== "NONE" && <button className="secondary-button profile-photo-remove" type="button" disabled={busy} onClick={() => void removePhoto()}>{tr("removePhoto")}</button>}
+        {profile.profilePhotoStatus !== "NONE" && <button className="secondary-button profile-photo-remove" type="button" disabled={busy} onClick={() => setConfirmPhotoRemoval(true)}>{tr("removePhoto")}</button>}
       </section>
+      {confirmPhotoRemoval && <ConfirmDialog title={tr("removePhoto")} message={tr("removePhotoConfirm")} cancelLabel={tr("cancel")}
+        onCancel={() => setConfirmPhotoRemoval(false)}
+        onConfirm={() => { setConfirmPhotoRemoval(false); void removePhoto(); }} />}
     </>}
   </div>;
 }

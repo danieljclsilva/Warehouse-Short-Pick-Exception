@@ -15,6 +15,7 @@ import { PaginationControls } from "@/components/pagination-controls";
 import { RetrievalAssignment } from "@/components/retrieval-assignment";
 import { SharedCaseLineCard } from "@/components/case-line-card";
 import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/components/case-detail-view";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type Translator = (key: MessageKey, values?: Record<string, string>) => string;
 type Metrics = {
@@ -235,6 +236,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [confirmHistory, setConfirmHistory] = useState(false);
   const [messageText, setMessageText] = useState("");
   const [adminResolution, setAdminResolution] = useState("");
+  const [closeConfirmation, setCloseConfirmation] = useState<string | null>(null);
   const [reopenPhase, setReopenPhase] = useState<"PICKING" | "STAGED">("PICKING");
   const [reopenResponsible, setReopenResponsible] = useState("");
   const [reopenLineIds, setReopenLineIds] = useState<string[]>([]);
@@ -632,7 +634,16 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
               </div>
             )
           )}
-          {selected.phase !== "CLOSED" && !selected.closedAt && canClose && <div className={styles.closeAction}><label><span>{tr("administrativeResolutionOptional")}</span><input maxLength={300} minLength={5} value={adminResolution} onChange={(event) => setAdminResolution(event.target.value)} placeholder={tr("administrativeResolutionPlaceholder")} /><small>{tr("administrativeResolutionHint")}</small></label><button type="button" className={styles.secondary} disabled={busy} onClick={() => { if (window.confirm(tr("closeCaseConfirm"))) void mutateCase(`/api/cases/${selected.id}/close`, "POST", adminResolution.trim() ? { administrativeResolutionReason: adminResolution.trim() } : {}, "caseClosedNotice"); }}>{tr("closeCase")}</button></div>}
+          {selected.phase !== "CLOSED" && !selected.closedAt && canClose && <div className={styles.closeAction}>
+            <label><span>{tr("administrativeResolutionOptional")}</span><input maxLength={300} minLength={5} value={adminResolution} onChange={(event) => setAdminResolution(event.target.value)} placeholder={tr("administrativeResolutionPlaceholder")} /><small>{tr("administrativeResolutionHint")}</small></label>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => setCloseConfirmation(selected.id)}>{tr("closeCase")}</button>
+            {closeConfirmation === selected.id && <ConfirmDialog title={tr("closeCase")} message={tr("closeCaseConfirm")} cancelLabel={tr("cancel")}
+              onCancel={() => setCloseConfirmation(null)}
+              onConfirm={() => {
+                setCloseConfirmation(null);
+                void mutateCase(`/api/cases/${selected.id}/close`, "POST", adminResolution.trim() ? { administrativeResolutionReason: adminResolution.trim() } : {}, "caseClosedNotice");
+              }} />}
+          </div>}
           {(selected.phase === "CLOSED" || selected.closedAt) && canReopen && (
             <form className={styles.reopenAction} onSubmit={(event) => {
               event.preventDefault();

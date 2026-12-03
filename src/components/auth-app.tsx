@@ -22,6 +22,7 @@ import type { WorkingHours } from "@/domain/working-hours";
 import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/components/case-detail-view";
 import { SharedCaseLineCard, type SharedCaseLine } from "@/components/case-line-card";
 import { ThemePicker } from "@/components/theme-picker";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useVisibilityPolling } from "@/components/use-visibility-polling";
 import { refreshBadgeCounts } from "@/components/badge-polling";
 import {
@@ -134,7 +135,7 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
       <svg {...common} viewBox="0 0 32 32" stroke="none" aria-hidden="true">
         <rect x="2" y="2" width="28" height="28" rx="8" fill="currentColor" />
         <path d="M9 11h14M9 16h10M9 21h7" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="23" cy="21" r="2.2" fill="#BFE3D7" />
+        <circle cx="23" cy="21" r="2.2" fill="var(--brand-dot)" />
       </svg>
     );
   }
@@ -524,6 +525,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
   const [inviteCheckTime, setInviteCheckTime] = useState(0);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [revokingId, setRevokingId] = useState("");
+  const [revokeConfirmation, setRevokeConfirmation] = useState<Invite | null>(null);
   const [inviteRole, setInviteRole] = useState<InviteRole>("PICKER");
   const [inviteMaxRegistrations, setInviteMaxRegistrations] = useState("1");
   const [inviteExpiresInHours, setInviteExpiresInHours] = useState("8");
@@ -986,7 +988,6 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
   };
 
   const handleRevokeInvite = async (invite: Invite) => {
-    if (!window.confirm(tr("inviteRevokeConfirm"))) return;
     setRevokingId(invite.id);
     setInviteError("");
     setInviteNotice("");
@@ -1053,6 +1054,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               </button>
             ))}
           </nav>
+          <div className="sidebar-christmas-art" aria-hidden="true" />
           <div className="sidebar-bottom">
             <div className="account-row">
               <span className="avatar" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span>
@@ -1071,6 +1073,9 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
             <div className="breadcrumb"><span>{tr("workspace")}</span><span className="breadcrumb-divider">/</span><strong>{tr(activeSection)}</strong></div>
             <div className="topbar-actions"><ThemePicker tr={tr} /><LanguagePicker locale={locale} label={tr("language")} onChange={changeLocale} /><span className="avatar avatar-small" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span></div>
           </header>
+          <div className="workspace-christmas-banner" aria-hidden="true">
+            <span className="christmas-snow" />
+          </div>
           <main className="workspace-content">
             {deepCaseId ? (
               <DeepCasePanel tr={tr} locale={locale} caseId={deepCaseId} lineId={deepLineId} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAct={user.permissions.some((permission) => ["REPORT_SHORT_PICK", "CLAIM_CHECK", "COMPLETE_CHECK", "ASSIGN_CHECK", "REASSIGN_CHECK", "CONFIRM_RETRIEVAL", "ADD_CASE_MESSAGE", "RESOLVE_CASE", "RECORD_REPLENISHMENT", "MARK_ORDER_STAGED"].includes(permission))} fromNotification={deepCaseFromNotification} overlay onClose={closeDeepCase} onOpenLive={openLiveCase} />
@@ -1158,12 +1163,15 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
                         return <article className="invite-row" key={invite.id}>
                           <div className="invite-row-primary"><strong>{tr(roleKeys[invite.defaultRole])}</strong><span className={`invite-status ${statusClass}`}>{tr(statusKey)}</span></div>
                           <div className="invite-row-details"><span>{tr("inviteRegistrations", { used: String(invite.registrationsUsed), max: String(invite.maxRegistrations) })}</span><span>{tr("inviteCreatedAt")}: {formatDate(invite.createdAt, locale)}</span><span>{tr("inviteExpiresAt")}: {formatDate(invite.expiresAt, locale)}</span></div>
-                          {!(isRevoked || isExpired || isExhausted) && <button type="button" className="revoke-button" disabled={revokingId === invite.id} onClick={() => void handleRevokeInvite(invite)}>{revokingId === invite.id ? tr("inviteRevoking") : tr("inviteRevoke")}</button>}
+                          {!(isRevoked || isExpired || isExhausted) && <button type="button" className="revoke-button" disabled={revokingId === invite.id} onClick={() => setRevokeConfirmation(invite)}>{revokingId === invite.id ? tr("inviteRevoking") : tr("inviteRevoke")}</button>}
                         </article>;
                       })}
                     </div><PaginationControls tr={tr} meta={invitePage} loading={invitesLoading} onPage={(next) => { setInvitesLoading(true); void loadInvites(next); }} /></>
                   )}
                 </section>
+                {revokeConfirmation && <ConfirmDialog title={tr("inviteRevoke")} message={tr("inviteRevokeConfirm")} cancelLabel={tr("cancel")}
+                  onCancel={() => setRevokeConfirmation(null)}
+                  onConfirm={() => { setRevokeConfirmation(null); void handleRevokeInvite(revokeConfirmation); }} />}
               </>
             ) : (
               <>

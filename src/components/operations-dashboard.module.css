@@ -33,6 +33,7 @@
 .alert { border-radius: 10px; margin: 0; padding: 12px 14px; }
 .alert { background: var(--coral-wash); color: var(--error-ink); }
 .notice { position: fixed; z-index: 120; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 32px), 480px); margin: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--green-wash); color: var(--green); box-shadow: 0 16px 48px var(--shadow-strong); text-align: center; }
+.alert, .notice { background-image: var(--christmas-trim, none); background-size: 5px 100%; background-repeat: no-repeat; }
 .manualPanel, .queue { background: var(--ops-surface); border: 1px solid var(--ops-line); border-radius: 18px; box-shadow: 0 12px 32px var(--shadow-strong); padding: clamp(17px, 2.4vw, 26px); }
 .manualPanel > p { color: var(--ops-muted); margin: -3px 0 19px; }
 .sectionTitle h2, .queueHeader h2 { font-size: 20px; letter-spacing: -.025em; margin: 0; }
@@ -74,7 +75,7 @@
 .caseFoot { border-top: 1px solid var(--line); color: var(--ops-muted); font-size: 12px; gap: 16px; padding-top: 9px; }.caseFoot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.caseFoot > span:first-child { color: var(--ops-ink); font-weight: 700; }.caseFoot > span:last-child { margin-left: auto; }.issue { color: var(--ink-soft); }
 .empty { color: var(--ops-muted); margin: 0; padding: 24px 4px; text-align: center; }
 .backdrop { background: var(--backdrop); display: flex; inset: 0; justify-content: flex-end; position: fixed; z-index: 80; }
-.drawer { background: var(--surface); box-shadow: -18px 0 50px var(--shadow-strong); height: 100%; max-width: 680px; overflow-y: auto; padding: 24px clamp(18px, 3vw, 30px) 36px; width: min(100%, 680px); }
+.drawer { background: var(--surface) var(--christmas-trim, none) top / 100% var(--christmas-trim-height, 0px) no-repeat; box-shadow: -18px 0 50px var(--shadow-strong); height: 100%; max-width: 680px; overflow-y: auto; padding: 24px clamp(18px, 3vw, 30px) 36px; width: min(100%, 680px); }
 .drawerDetail { padding: 0; border: 0; background: transparent; box-shadow: none; }
 .notificationOverlay { z-index: 90; }
 .drawerHead { align-items: flex-start; }.drawerHead h2 { font-size: 25px; letter-spacing: -.035em; margin: 0; }.drawerSummary { color: var(--ops-muted); font-size: 13px; margin: 10px 0 19px; }

@@ -1,17 +1,52 @@
 /**
- * Browser theme preference (Light / Dark / System).
+ * Browser appearance and seasonal theme preferences.
  *
  * The choice is a pure browser preference: it is stored in localStorage only,
  * never sent to the server, and needs no database schema or secrets.
  */
 
 export const THEME_STORAGE_KEY = "short-pick-theme";
+export const CHRISTMAS_OPT_OUT_KEY = "short-pick-christmas-opt-out-year";
+
+const CHRISTMAS_TIME_ZONE = "Europe/Amsterdam";
+const CHRISTMAS_LAST_DAY = 26;
+const christmasDateOptions = {
+  timeZone: CHRISTMAS_TIME_ZONE,
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+} as const;
+const christmasCalendar = new Intl.DateTimeFormat("en-US", christmasDateOptions);
 
 export type ThemeChoice = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
 export const THEME_LIGHT_META_COLOR = "#24765d";
 export const THEME_DARK_META_COLOR = "#0f1513";
+export const CHRISTMAS_LIGHT_META_COLOR = "#a41430";
+export const CHRISTMAS_DARK_META_COLOR = "#781020";
+
+/** Amsterdam observes both December 25 and 26 as Christmas holidays. */
+export function getChristmasSeason(date: Date): string | null {
+  const [month, day, year] = christmasCalendar.format(date).split("/");
+  return month === "12" && Number(day) <= CHRISTMAS_LAST_DAY ? year : null;
+}
+
+export function readChristmasOptOut(storage: Pick<Storage, "getItem"> | null): string | null {
+  try {
+    return storage?.getItem(CHRISTMAS_OPT_OUT_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function persistChristmasOptOut(storage: Pick<Storage, "setItem"> | null, year: string | null) {
+  try {
+    storage?.setItem(CHRISTMAS_OPT_OUT_KEY, year ?? "");
+  } catch {
+    // Keep the in-memory preference for the current tab.
+  }
+}
 
 export function parseThemeChoice(value: unknown): ThemeChoice {
   return value === "light" || value === "dark" || value === "system" ? value : "system";
@@ -24,11 +59,27 @@ export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): Resolve
 }
 
 /**
- * Blocking inline script rendered before first paint. It mirrors resolveTheme
- * so the initial `data-theme` matches what the client picker computes after
- * hydration (SSR-safe: wrapped in try/catch, no server execution).
+ * Blocking inline script rendered before first paint. Keep it in sync with
+ * resolveTheme, getChristmasSeason and applyResolvedTheme.
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var s=null;try{s=window.localStorage.getItem("${THEME_STORAGE_KEY}")}catch(e){}var c=s==="light"||s==="dark"||s==="system"?s:"system";var t=c==="dark"||(c!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=r.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++){m[i].setAttribute("content",t==="dark"?"${THEME_DARK_META_COLOR}":"${THEME_LIGHT_META_COLOR}")}}catch(e){}})();`;
+export const THEME_INIT_SCRIPT = `(() => {
+  let choice, optOut;
+  try {
+    choice = window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});
+    optOut = window.localStorage.getItem(${JSON.stringify(CHRISTMAS_OPT_OUT_KEY)});
+  } catch {}
+  const dark = choice === "dark" || (choice !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const [month, day, year] = new Intl.DateTimeFormat("en-US", ${JSON.stringify(christmasDateOptions)}).format(new Date()).split("/");
+  const season = month === "12" && Number(day) <= ${CHRISTMAS_LAST_DAY};
+  const christmas = season && optOut !== year;
+  const root = document.documentElement;
+  root.dataset.theme = dark ? "dark" : "light";
+  root.style.colorScheme = root.dataset.theme;
+  if (season) root.dataset.christmasSeason = "true";
+  if (christmas) root.dataset.christmas = "true";
+  const color = christmas ? (dark ? "${CHRISTMAS_DARK_META_COLOR}" : "${CHRISTMAS_LIGHT_META_COLOR}") : (dark ? "${THEME_DARK_META_COLOR}" : "${THEME_LIGHT_META_COLOR}");
+  for (const meta of root.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute("content", color);
+})();`;
 
 /**
  * Returns browser localStorage, or null when unavailable. Guards both the
@@ -73,11 +124,20 @@ export function persistThemeChoice(
 }
 
 /** Applies the resolved theme to the document; returns the resolved theme. No-op without a DOM. */
-export function applyResolvedTheme(resolved: ResolvedTheme): ResolvedTheme {
+export function applyResolvedTheme(resolved: ResolvedTheme, christmasSeason = false, christmas = false): ResolvedTheme {
   if (typeof document === "undefined") return resolved;
-  document.documentElement.dataset.theme = resolved;
-  document.documentElement.style.colorScheme = resolved;
+  const root = document.documentElement;
+  root.dataset.theme = resolved;
+  root.style.colorScheme = resolved;
+  if (christmasSeason) root.dataset.christmasSeason = "true";
+  else delete root.dataset.christmasSeason;
+  if (christmas) root.dataset.christmas = "true";
+  else delete root.dataset.christmas;
+  const dark = resolved === "dark";
+  const color = christmas
+    ? (dark ? CHRISTMAS_DARK_META_COLOR : CHRISTMAS_LIGHT_META_COLOR)
+    : (dark ? THEME_DARK_META_COLOR : THEME_LIGHT_META_COLOR);
   const metas = document.querySelectorAll('meta[name="theme-color"]');
-  metas.forEach((meta) => meta.setAttribute("content", resolved === "dark" ? THEME_DARK_META_COLOR : THEME_LIGHT_META_COLOR));
+  metas.forEach((meta) => meta.setAttribute("content", color));
   return resolved;
 }
