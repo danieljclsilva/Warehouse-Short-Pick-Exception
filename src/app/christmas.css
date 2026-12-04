@@ -251,6 +251,10 @@
   transform: scaleX(-1);
 }
 
+:root[data-christmas="true"] .picker-workflow {
+  padding-block-start: 12px;
+}
+
 @media (max-width: 760px) {
   :root[data-christmas="true"] .shell-main {
     --christmas-snow-edge: 14px;

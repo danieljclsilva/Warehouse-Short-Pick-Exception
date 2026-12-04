@@ -151,11 +151,6 @@ button { color: inherit; }
 @media (max-width: 760px) {
   .auth-controls { gap: 8px; }
   .auth-controls .language-field, .auth-controls .theme-field { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .topbar-actions .theme-field > span, .topbar-actions .language-field > span { display: none; }
-  .topbar-actions .theme-field select { min-width: 96px; width: 96px; height: 44px; padding-left: 8px; font-size: 12px; }
-}
-@media (max-width: 380px) {
-  .topbar-actions .theme-field select { min-width: 84px; width: 84px; }
 }
 .auth-form-wrap { width: min(100%, 430px); margin: auto 0; padding-bottom: 36px; }
 .auth-heading { margin-bottom: 27px; }
@@ -251,8 +246,9 @@ button { color: inherit; }
 .breadcrumb strong { color: var(--ink); font-weight: 620; }
 .topbar-actions { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
 .topbar-actions .language-field { flex-direction: row; align-items: center; gap: 8px; }
-.topbar-actions .language-field select { min-width: 130px; height: 44px; }
-.topbar-actions .theme-field select { min-width: 96px; height: 44px; }
+.topbar-actions :is(.theme-field, .language-field) select { height: 38px; }
+.topbar-actions .language-field select { min-width: 130px; }
+.topbar-actions .theme-field select { min-width: 96px; }
 .avatar-small { width: 32px; height: 32px; }
 .workspace-content { width: min(100%, 1160px); flex: 1; margin: 0 auto; padding: var(--workspace-intro-space) 42px 51px; }
 .content-heading { display: flex; align-items: flex-start; justify-content: space-between; margin: 0 0 36px; }
@@ -478,9 +474,12 @@ button { color: inherit; }
   .breadcrumb > span:first-child { display: none; }
   .breadcrumb-divider { display: none; }
   .breadcrumb strong { overflow: hidden; text-overflow: ellipsis; }
-  .topbar-actions { gap: 9px; }
-  .topbar-actions .language-field > span { display: none; }
-  .topbar-actions .language-field select { min-width: 104px; width: 104px; height: 44px; padding-left: 8px; font-size: 12px; }
+  .topbar-actions { gap: 9px; flex-wrap: nowrap; }
+  .topbar-actions .theme-field { --topbar-select-width: 96px; }
+  .topbar-actions .language-field { --topbar-select-width: 104px; }
+  .topbar-actions :is(.theme-field, .language-field) { min-width: 0; }
+  .topbar-actions :is(.theme-field, .language-field) > span { display: none; }
+  .topbar-actions :is(.theme-field, .language-field) select { width: var(--topbar-select-width); min-width: 0; max-width: 100%; height: 44px; padding-inline: 8px; font-size: 12px; }
   .topbar-actions .avatar { display: none; }
   .workspace-content { padding: var(--workspace-intro-space) 20px 35px; }
   .content-heading { margin-bottom: 27px; }
@@ -528,7 +527,9 @@ button { color: inherit; }
   .form-field input { height: 48px; }
   .auth-form-wrap form { gap: 16px; }
   .topbar { padding: 0 12px; gap: 6px; }
-  .topbar-actions .language-field select { min-width: 91px; width: 91px; }
+  .topbar-actions { gap: 6px; }
+  .topbar-actions .theme-field { --topbar-select-width: 80px; }
+  .topbar-actions .language-field { --topbar-select-width: 88px; }
   .shell-main { --workspace-intro-space: 30px; }
   .workspace-content { padding: var(--workspace-intro-space) 16px 30px; }
 }

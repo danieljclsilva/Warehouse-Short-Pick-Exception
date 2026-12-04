@@ -576,3 +576,8 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - Restored the cranberry workspace header with lights above the controls and red, cream, and green stripes below. An evergreen banner fills the existing space between the header and first section. Painted garlands frame the localized greeting in Libre Baskerville Italic, bundled with the font license and Latin Extended glyphs.
 - Generated the transparent 22 KB garland WebP with an ImageGen brief for a wide, vintage storybook corner of snowy fir, a cranberry bow, a candy cane, and gold and red ornaments.
 - Chrome verified both appearances at 1440, 390, and 320 px. All four greetings fit, the Polish font subset loaded, and the measured positions of controls and panels stayed the same with the theme on and off. Mobile navigation and automatic hiding after the seasonal cutoff passed. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Header alignment and banner spacing
+
+- The mobile menu, Christmas toggle, Appearance selector, and Language selector fit on one row. Both selectors retain 44 px tap targets on phones and are 38 px tall on desktop. My Work adds a 12 px gap below the seasonal banner.
+- Chrome verified one-row alignment at 320, 360, 375, 390, and 430 px across all four languages and the Light, Dark, and System choices. Verified desktop selector sizing, the exact My Work gap, mobile navigation, and the seasonal toggle. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
