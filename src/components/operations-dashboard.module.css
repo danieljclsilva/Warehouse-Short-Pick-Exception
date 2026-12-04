@@ -116,6 +116,19 @@
 .messageForm { align-items: end; display: grid; gap: 10px; grid-template-columns: 1fr auto; padding: 18px 0; }.messageForm label { grid-column: 1 / -1; }
 .caseActions { border-top: 1px solid var(--ops-line); display: grid; gap: 14px; padding-top: 17px; }.closeAction, .reopenAction { align-items: end; display: grid; gap: 9px; grid-template-columns: 1fr auto; }.reopenAction { grid-template-columns: 1fr 1fr auto; }
 .srOnly { clip: rect(0,0,0,0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+@media (min-width: 1101px) {
+  :global(.workspace-content):has(> .dashboard) {
+    width: min(100%, 1600px);
+    padding-inline: clamp(24px, 2.5vw, 48px);
+  }
+
+  .dashboard { max-width: none; padding-inline: 0; }
+  .caseList { grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); }
+  .caseTop, .caseFoot { flex-wrap: wrap; gap: 6px 12px; }
+  .caseTop strong, .caseBadges { max-width: 100%; }
+  .caseTop strong, .caseFoot > span { overflow-wrap: anywhere; }
+  .caseFoot > span { white-space: normal; }
+}
 @media (max-width: 1100px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) {
   .heading { align-items: flex-start; flex-direction: column; }

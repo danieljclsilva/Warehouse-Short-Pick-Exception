@@ -581,3 +581,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 
 - The mobile menu, Christmas toggle, Appearance selector, and Language selector fit on one row. Both selectors retain 44 px tap targets on phones and are 38 px tall on desktop. My Work adds a 12 px gap below the seasonal banner.
 - Chrome verified one-row alignment at 320, 360, 375, 390, and 430 px across all four languages and the Light, Dark, and System choices. Verified desktop selector sizing, the exact My Work gap, mobile navigation, and the seasonal toggle. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+## Phase 3 Operations dashboard layout (2026-12-04)
+
+- The Operations dashboard uses more of the desktop workspace. The open and recently closed queues use up to three columns and maintain left-to-right reading and keyboard order. A filtered result occupies one column, and phones keep a single-column queue.
+- With simulated orders and a 1920 × 1000 Chrome viewport, nine complete open case cards fit before scrolling, up from three. The grid works with the Christmas theme on or off. Chrome checks at 320–2560 px covered all four locales, sorting, phase and search filters, and opening both open and closed cases. At 1280 px in Polish, a 64-digit order number wrapped within its card. Mobile coverage used viewport emulation.
+- All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation, clean migration application, and both builds passed.
