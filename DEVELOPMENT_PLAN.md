@@ -503,3 +503,87 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - All 519 tests passed again on disposable PostgreSQL 16. Lint, type checking, migration checks and application, and application and worker builds passed. Chrome verified the new artwork in both appearances, at 390 and 320 px, and in the confirmation dialog. Browser checks also covered reduced motion and opt-out persistence. Verification was local.
 
 - The workspace banner leaves its center open for the snow flurry and keeps the garland at the edges. The illustrated tree stays in the sidebar. Chrome verified the open center, side garlands, sidebar tree, and keyboard toggle in light and dark mode at desktop and mobile widths.
+
+### Christmas appearance redesign
+
+- Rebuilt the Christmas appearance on the regular workspace layout. Removed the banner, animated snow, and previous tree and garland artwork. The seasonal palette, paper texture, and evergreen and holly engravings now style the existing metric, case, assignment, report, settings, profile, notification, and dialog surfaces. The icon-only toggle and seasonal dates use the existing behavior.
+- Chrome compared text and control bounds with Christmas on and off at 1440, 390, and 320 px. Dashboard, assignment, report, notification, configuration, and profile controls and copy matched, as did the mobile case confirmation. All six dashboard metrics rendered the new corner artwork. Desktop light and dark previews and the mobile layout were inspected against the ImageGen concept.
+- All 519 tests passed on disposable PostgreSQL 16. Lint, type checking, Drizzle validation and migration application, and application and worker builds passed locally.
+
+### Illustrated Christmas appearance
+
+- The updated theme uses original flat illustrations inspired by the supplied holiday-card reference. Santa sits in the open space above the sidebar footer on taller viewports. Holly and wrapped gifts decorate the existing cards, and holly appears on the case drawer and confirmation dialog. The paper texture, December scheduling, and icon-only toggle use the existing layout and behavior.
+- Chrome verified matching text and control bounds with the theme on and off at 1440, 390, and 320 px. The dashboard, assignments, reports, notifications, configuration, profile, and mobile case confirmation were exercised. All six dashboard metrics rendered alternating holly and gift artwork. All 519 tests, lint, type checking, migration checks and application, and application and worker builds passed locally.
+
+### Christmas styling for order details and messages
+
+- Extended the illustrated styling to order summaries, reported items, case timelines, read notifications, configuration messages, report cards, and in-app dialogs, warnings, and success messages. Alerts retain their distinct error, warning, and success colors. This pass changed CSS only.
+- Chrome compared text and control positions with Christmas on and off on the dashboard, History, Assignments, Reports, Notifications, Configuration, Profile, User Management, and Invitations. The open order drawer and close confirmation were checked at 1440 px in light mode and 390 px in dark mode. Adding an operational note produced a themed toast and a timeline entry. Cancel and Escape dismissed the confirmation, and Escape returned focus to the trigger. The scanner popup was opened and dismissed without using a physical scanner.
+- All 519 tests passed on disposable PostgreSQL 16. Lint, type checking, Drizzle validation and clean migration application, and application and worker builds passed locally. Browser-native prompts and physical scanning were outside verification.
+
+### Christmas component styling
+
+- Replaced the seasonal bitmap decorations with component finishes. The workspace uses an SVG snow pattern, the header has CSS lights, and the cards use evergreen, cranberry, and gold finishes. Candy-cane edging carries through order summaries, drawers, confirmations, and messages. The seasonal toggle, layout, and status colors keep their existing behavior.
+- Compared text and control positions with the theme on and off in Chrome at 1440 px across the dashboard, order drawer, and eight workspace sections. Checked the dashboard, order drawer, and confirmation at 390 px and the dashboard at 320 px. Verified adding an operational note, its success toast, and dismissing the order confirmation with Cancel and Escape. All 519 tests, lint, type checking, migration checks and clean application, and application and worker builds passed locally.
+
+### Storybook Christmas illustrations
+
+- The sidebar has one illustrated scene with Santa, a decorated fir, a reindeer, and gifts. The scene uses existing space above the account controls and appears at viewport heights of 840 px and above. An illustrated wire of lights follows the header edge, bells and a parcel accent two dashboard metrics, candles sit in confirmation and scanner dialogs, and a fir sprig and candy cane decorate case timelines. The matching fills, trim, and snow pattern continue across workspace sections.
+- Generated the sidebar scene with ImageGen from a vintage holiday woodcut and gouache brief, then bundled it as a 70 KB transparent WebP. The other motifs are small SVGs. This pass used CSS and artwork only.
+- Verified the artwork and sidebar clearance in Chrome, then compared text and control positions with the theme on and off on desktop and at 390 and 320 px. Verified the theme-off preference after reloading, posting a case note, its toast, and both confirmation dismissal paths. All 519 tests passed on disposable PostgreSQL 16, along with lint, type checking, migration validation and clean application, and application and worker builds.
+
+### Christmas card identifiers
+
+- Order numbers, SKUs, and primary locations use deep cranberry in light mode and pale cranberry in dark mode. The same colors carry through My Work, Assignments, the dashboard, History, and shared order details. Labels, quantities, status badges, and action colors retain their separate treatments.
+- Compared three treatments on a real picker retrieval card with synthetic data. Plain red had minimum contrast of 4.72:1 in light mode and 1.92:1 in dark mode. Adaptive cranberry reached 7.27:1 and 7.07:1 against the tested card colors. Tinted labels reached 10.57:1 and 9.05:1 but added three badge-like blocks next to status. The selected cranberry changes the value color without changing layout.
+- Verified My Work, opening a retrieval, and claiming a check as a picker. The 390 px Assignments card handled a long SKU in both appearances, and My Work text and controls matched with Christmas on and off at 390 and 320 px. Verified dashboard cards and the order drawer as an administrator. All 519 tests, lint, type checking, migration validation and clean application, and application and worker builds passed locally.
+
+### Seasonal workspace greeting
+
+- Added a translated Christmas greeting with a small gold star above the signed-in workspace heading. It uses existing space beneath the header and follows the Christmas toggle and seasonal window.
+- Chrome verified the desktop light and mobile dark appearances, all four translations at 320 px, fixed heading positions, and automatic hiding after the seasonal cutoff. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Winter lighting and mobile sleigh
+
+- Light mode uses cooler snow and a warm paper glow. Dark mode adds amber light around the header, Santa scene, and dialog candles. Order summaries use two gold rules above the existing candy-cane trim.
+- A small illustrated sleigh and reindeer sit beside the greeting on mobile while the navigation drawer is closed. The artwork uses the existing space above the heading and stays with the workspace as users change pages.
+- Chrome verified a picker's My Work and Assignments with the menu closed, both appearances at 390 px, and the sleigh's clearance with all four translations at 320 px. Desktop checks covered the sidebar illustration, the order trim, and the candlelit confirmation. The theme toggle preserved heading and control positions, and the mobile artwork hid after the seasonal cutoff. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Empty retrieval illustration and final verification
+
+- My Work shows reindeer tracks and a gold star after the retrieval request confirms there are no outstanding retrievals. The illustration uses existing space beneath the translated empty message.
+- A picker account in mobile Chrome at 320 and 390 px verified the greeting in English, Dutch, Polish, and Spanish. The trail appeared after a successful empty response, disappeared with pending or failed retrievals and during a refresh outage, and returned after confirming the last retrieval and restoring the connection. The Christmas toggle hid both the greeting and the trail.
+- All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, Drizzle validation and clean migration application, and the application and worker builds passed. Mobile browser coverage used emulation.
+
+### Daylight and candlelight polish
+
+- Moved the snow into the page gutters, with cool flakes in daylight and sparse warm flakes in dark mode. Joined the mobile sleigh silhouette and trail to the existing greeting and increased the size of the static garland bulbs. The desktop sidebar scene uses a daylight shadow or a warm halo and a fading snowbank, depending on appearance.
+- Kept the spacing and status palette. The dashboard illustrations scale down in narrower cards to clear three-digit counts.
+- Before-and-after Chrome snapshots matched at 1440, 1101, 390, and 320 px in both appearances. A picker opened a retrieval, and the administrator opened and dismissed the close-case dialog. All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Illustrated panel trim
+
+- Added one small SVG with candles, bells, a candy cane, stars, and snow to the lower edge of the dashboard’s open case queue and the report card in My Work. The illustration stays inside existing padding in both appearances and only shows with the Christmas theme.
+- Chrome verified matching panel, heading, and control positions at 1440, 390, and 320 px with the theme on and off. Opening an order on the dashboard and finding it from My Work worked with the illustration present. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Larger storybook heading illustration
+
+- Replaced the footer trim with one illustration next to My retrievals and the desktop Open case queue. The original ImageGen brief called for a small vintage storybook scene with rounded cranberry and ivory candles, a striped candy cane, gold bells, and stars and snow on a sprig of fir. The transparent WebP is 26 KB.
+- Chrome verified clearance from text, filters, and retrieval cards at 1440, 930, 390, and 320 px in light and dark mode. All four translated mobile headings fit at 320 px. Order opening worked from both screens, and the theme toggle preserved positions. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Cranberry header and illustrated greeting banner
+
+- Restored the cranberry workspace header with lights above the controls and red, cream, and green stripes below. An evergreen banner fills the existing space between the header and first section. Painted garlands frame the localized greeting in Libre Baskerville Italic, bundled with the font license and Latin Extended glyphs.
+- Generated the transparent 22 KB garland WebP with an ImageGen brief for a wide, vintage storybook corner of snowy fir, a cranberry bow, a candy cane, and gold and red ornaments.
+- Chrome verified both appearances at 1440, 390, and 320 px. All four greetings fit, the Polish font subset loaded, and the measured positions of controls and panels stayed the same with the theme on and off. Mobile navigation and automatic hiding after the seasonal cutoff passed. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Header alignment and banner spacing
+
+- The mobile menu, Christmas toggle, Appearance selector, and Language selector fit on one row. Both selectors retain 44 px tap targets on phones and are 38 px tall on desktop. My Work adds a 12 px gap below the seasonal banner.
+- Chrome verified one-row alignment at 320, 360, 375, 390, and 430 px across all four languages and the Light, Dark, and System choices. Verified desktop selector sizing, the exact My Work gap, mobile navigation, and the seasonal toggle. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+## Phase 3 Operations dashboard layout (2026-12-04)
+
+- The Operations dashboard uses more of the desktop workspace. The open and recently closed queues use up to three columns and maintain left-to-right reading and keyboard order. A filtered result occupies one column, and phones keep a single-column queue.
+- With simulated orders and a 1920 × 1000 Chrome viewport, nine complete open case cards fit before scrolling, up from three. The grid works with the Christmas theme on or off. Chrome checks at 320–2560 px covered all four locales, sorting, phase and search filters, and opening both open and closed cases. At 1280 px in Polish, a 64-digit order number wrapped within its card. Mobile coverage used viewport emulation.
+- All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation, clean migration application, and both builds passed.

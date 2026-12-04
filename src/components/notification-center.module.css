@@ -85,7 +85,7 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--christmas-panel-background, var(--surface));
 }
 
 .row {
@@ -98,12 +98,16 @@
   border-bottom: 1px solid var(--line);
 }
 
+.row:not(.rowUnread) {
+  background: var(--christmas-paper-background, transparent);
+}
+
 .row:last-child {
   border-bottom: 0;
 }
 
 .rowUnread {
-  background: var(--surface);
+  background: var(--christmas-row-background, var(--surface));
 }
 
 .dot {
@@ -196,14 +200,14 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--muted);
-  background: var(--surface);
+  background: var(--christmas-card-background, var(--surface));
   text-align: center;
 }
 
 .error {
   border-color: var(--error-line);
   color: var(--error-ink);
-  background: var(--coral-wash);
+  background: var(--christmas-message-background, none), var(--coral-wash);
   text-align: left;
 }
 
@@ -217,7 +221,7 @@
   padding: 20px 22px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--christmas-panel-background, var(--surface));
 }
 
 .preferencesIntro {
@@ -316,6 +320,7 @@
   margin: 12px 0 0;
   color: var(--error-ink);
   font-size: 12px;
+  background: var(--christmas-paper-background, transparent);
 }
 
 .responsibilityNote {

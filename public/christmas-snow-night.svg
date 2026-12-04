@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="243" viewBox="0 0 36 243">
+  <defs>
+    <filter id="soft">
+      <feGaussianBlur stdDeviation="1.4"/>
+    </filter>
+  </defs>
+  <path d="M17 29v12m-5.2-9 10.4 6m-10.4 0 10.4-6m-7.3-1.6 2.1 2.1 2.1-2.1m-4.2 9.2 2.1-2.1 2.1 2.1" fill="none" stroke="#f4dcab" stroke-linecap="round" opacity=".4"/>
+  <g fill="#f2d8ab">
+    <circle cx="27" cy="61" r="2.9" opacity=".42" filter="url(#soft)"/>
+    <circle cx="7" cy="99" r=".85" opacity=".43"/>
+    <circle cx="22" cy="141" r="1.35" opacity=".45"/>
+    <circle cx="14" cy="190" r="3" opacity=".32" filter="url(#soft)"/>
+    <circle cx="29" cy="227" r="1.1" opacity=".37"/>
+  </g>
+</svg>

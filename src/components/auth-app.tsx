@@ -1054,7 +1054,6 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               </button>
             ))}
           </nav>
-          <div className="sidebar-christmas-art" aria-hidden="true" />
           <div className="sidebar-bottom">
             <div className="account-row">
               <span className="avatar" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span>
@@ -1073,8 +1072,8 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
             <div className="breadcrumb"><span>{tr("workspace")}</span><span className="breadcrumb-divider">/</span><strong>{tr(activeSection)}</strong></div>
             <div className="topbar-actions"><ThemePicker tr={tr} /><LanguagePicker locale={locale} label={tr("language")} onChange={changeLocale} /><span className="avatar avatar-small" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span></div>
           </header>
-          <div className="workspace-christmas-banner" aria-hidden="true">
-            <span className="christmas-snow" />
+          <div className="christmas-greeting">
+            <p>{tr("merryChristmas")}</p>
           </div>
           <main className="workspace-content">
             {deepCaseId ? (

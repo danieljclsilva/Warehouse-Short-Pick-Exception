@@ -51,7 +51,7 @@ export function CaseHistory({ locale, tr, onOpenCase }: {
     {error ? <p className="case-alert" role="alert">{error}</p> : null}
     {loading ? <p className="case-list-empty" aria-live="polite">{tr("historyLoading")}</p> : cases.length === 0 ? <p className="case-list-empty">{tr("historyEmpty")}</p> : <>
       <div className="picker-case-list">{cases.map((item) => <article className="picker-case-row" key={item.id}>
-        <div className="picker-case-main"><strong>{item.orderNumber}</strong><span>{tr("caseClosed")}{item.resolvedAt ? ` · ${new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.resolvedAt))}` : ""}</span></div>
+        <div className="picker-case-main"><strong className="work-card-identifier">{item.orderNumber}</strong><span>{tr("caseClosed")}{item.resolvedAt ? ` · ${new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.resolvedAt))}` : ""}</span></div>
         <button className="case-open-button" type="button" onClick={() => onOpenCase(item.id)}>{tr("reviewHistoryCase")}</button>
       </article>)}</div>
       <PaginationControls tr={tr} meta={meta} loading={loading} onPage={(page) => { setLoading(true); void load(page); }} />

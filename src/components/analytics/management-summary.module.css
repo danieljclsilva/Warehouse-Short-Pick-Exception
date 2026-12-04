@@ -58,7 +58,7 @@
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--christmas-panel-background, var(--surface));
 }
 
 .cardHead {
@@ -97,7 +97,7 @@
   border: 1px solid var(--warn-line);
   border-radius: 8px;
   color: var(--warn-ink);
-  background: var(--warn-wash);
+  background: var(--christmas-message-background, none), var(--warn-wash);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -123,7 +123,7 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--christmas-card-background, var(--surface));
 }
 
 .tileLabel {

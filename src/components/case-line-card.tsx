@@ -92,12 +92,12 @@ export function SharedCaseLineCard({
     <div>
       <div className="shared-case-line-heading">
         <div className="shared-case-line-product">
-          <strong>{line.location}</strong>
-          <span className="shared-case-line-sku">{line.sku} ×{line.quantity}</span>
+          <strong className="work-card-identifier">{line.location}</strong>
+          <span className="shared-case-line-sku"><span className="work-card-identifier">{line.sku}</span> ×{line.quantity}</span>
         </div>
         <CaseStatusBadge kind="line" status={status} retrievalState={line.retrievalState} tr={tr} />
       </div>
-      {line.discoveredLocation ? <p className="case-discovered-location">{tr("newLocation" as MessageKey)}: <strong>{line.discoveredLocation}</strong></p> : null}
+      {line.discoveredLocation ? <p className="case-discovered-location">{tr("newLocation" as MessageKey)}: <strong className="work-card-identifier">{line.discoveredLocation}</strong></p> : null}
       {line.responsibleName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: line.responsibleName })}</span></p> : null}
       {line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: line.retrievalResponsibleName })}</span></p> : null}
       {additionalDetails}

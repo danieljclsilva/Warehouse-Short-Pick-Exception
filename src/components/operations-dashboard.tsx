@@ -538,7 +538,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
         <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={closeManualPanel} disabled={busy}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (manualOrderChecked && historicalCases.length > 0 && !confirmHistory)}>{manualOrderChecked ? tr(busy ? "saving" : "saveManualCase") : tr(busy ? "checkingOrder" : "findOrder")}</button></div>
       </form>
     </section>}
-    <section className={styles.queue}>
+    <section className={`${styles.queue} ${styles.openQueue}`}>
       <div className={styles.queueHeader}><div><p className={styles.eyebrow}>{tr("liveOperations")}</p><h2>{tr("openCaseQueue")}</h2></div><span className={styles.count}>{loadedFilters === filters ? pageMeta.total : "—"}</span></div>
       <div className={styles.filters}>
         <label className={styles.search}><span className={styles.srOnly}>{tr("searchCases")}</span><input type="search" maxLength={120} placeholder={tr("searchCasesPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -553,7 +553,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           const attentionClass = level === "CRITICAL" ? styles.critical : level === "ATTENTION" ? styles.attention : level === "WARNING" ? styles.warning : "";
           const badgeClass = level === "CRITICAL" ? styles.attentionBadgeCritical : level === "ATTENTION" ? styles.attentionBadgeAttention : level === "WARNING" ? styles.attentionBadgeWarning : styles.attentionBadgeNormal;
           return <button type="button" className={`${styles.caseCard} ${attentionClass}`} key={item.id} onClick={() => void loadCase(item.id)}>
-            <div className={styles.caseTop}><strong>{tr("orderLabel")} {item.orderNumber}</strong><span className={styles.caseBadges}><span className={styles.caseStatusBadge}><CaseStatusBadge status={aggregateCaseDisplayStatus(item.phase, item.lines, item.lineProjections)} tr={tr} /></span><span className={`${styles.attentionBadge} ${badgeClass}`} aria-label={`${tr("attentionLevelLabel")}: ${attentionLabel(level, tr)}`}>{attentionLabel(level, tr)}</span><span className={`${styles.phase} ${item.phase === "STAGED" ? styles.phaseStaged : ""}`}>{item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span></div>
+            <div className={styles.caseTop}><strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong><span className={styles.caseBadges}><span className={styles.caseStatusBadge}><CaseStatusBadge status={aggregateCaseDisplayStatus(item.phase, item.lines, item.lineProjections)} tr={tr} /></span><span className={`${styles.attentionBadge} ${badgeClass}`} aria-label={`${tr("attentionLevelLabel")}: ${attentionLabel(level, tr)}`}>{attentionLabel(level, tr)}</span><span className={`${styles.phase} ${item.phase === "STAGED" ? styles.phaseStaged : ""}`}>{item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span></div>
             <div className={styles.caseData}><span><b>{item.missingCount}</b> {tr("missingItemsLabel")}</span><span>{item.checkingCount} {tr("checkingLabel")}</span><span className={styles.age}>{formatAge(item.createdAt, item, clockNow)}</span></div>
             <div className={styles.caseFoot}><span>{item.pickerName || tr("unknownPicker")}</span><span>{item.currentIssue ? tr(`issue_${item.currentIssue}` as MessageKey) : tr("caseNoCurrentIssue")}</span><span>{item.responsibleName || "—"}</span></div>
           </button>;
@@ -564,7 +564,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       <div className={styles.queueHeader}><div><p className={styles.eyebrow}>{tr("caseClosed")}</p><h2>{tr("recentClosedCases")}</h2></div><span className={styles.count}>{closedPageMeta.total || recentClosedCases.length}</span></div>
       {loading ? <p className={styles.empty}>{tr("loadingCases")}</p> : recentClosedCases.length ? <><div className={styles.caseList}>
         {recentClosedCases.map((item) => <button type="button" className={`${styles.caseCard} ${styles.closedCard}`} key={item.id} onClick={() => void loadCase(item.id)}>
-          <div className={styles.caseTop}><strong>{tr("orderLabel")} {item.orderNumber}</strong><span className={`${styles.phase} ${styles.phaseClosed}`}>{tr("caseClosed")}</span></div>
+          <div className={styles.caseTop}><strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong><span className={`${styles.phase} ${styles.phaseClosed}`}>{tr("caseClosed")}</span></div>
           <div className={styles.caseData}><span>{tr("caseClosedOn", { date: formatDate(item.resolvedAt || item.createdAt, locale) })}</span></div>
           <div className={styles.caseFoot}><span>{item.pickerName || tr("unknownPicker")}</span><span>{item.responsibleName || "—"}</span></div>
         </button>)}

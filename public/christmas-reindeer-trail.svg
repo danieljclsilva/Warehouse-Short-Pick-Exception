@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="16" viewBox="0 0 104 16">
+  <defs>
+    <path id="hoof" d="M-1 0C-4.2 1.1-4.1 4.7-1 5.2ZM1 0c3.2 1.1 3.1 4.7 0 5.2Z" fill="#b68e51"/>
+  </defs>
+  <g opacity=".82">
+    <use href="#hoof" transform="translate(6 9) rotate(37)"/>
+    <use href="#hoof" transform="translate(16 4) rotate(35)"/>
+    <use href="#hoof" transform="translate(30 8) rotate(33)"/>
+    <use href="#hoof" transform="translate(40 3) rotate(34)"/>
+    <use href="#hoof" transform="translate(55 7) rotate(29)"/>
+    <use href="#hoof" transform="translate(65 2) rotate(31)"/>
+  </g>
+  <path d="M92 0l1.8 5.3L100 8l-6.2 2.7L92 16l-1.8-5.3L84 8l6.2-2.7Z" fill="#c79850"/>
+  <path d="m92 3 .9 3.9L97 8l-4.1 1.1L92 13l-.9-3.9L87 8l4.1-1.1Z" fill="#f3cd79"/>
+</svg>

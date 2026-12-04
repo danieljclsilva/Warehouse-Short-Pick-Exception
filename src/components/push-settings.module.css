@@ -4,7 +4,7 @@
   padding: 1.25rem;
   border: 1px solid var(--line, #dce3e8);
   border-radius: 1rem;
-  background: var(--surface);
+  background: var(--christmas-panel-background, var(--surface));
   color: var(--ink, #192733);
 }
 
@@ -89,6 +89,7 @@
   padding: 0.75rem;
   border: 1px solid var(--line, #dce3e8);
   border-radius: 0.75rem;
+  background: var(--christmas-detail-background, transparent);
 }
 
 .deviceInfo {
@@ -116,6 +117,7 @@
 .notice {
   margin: 0;
   line-height: 1.45;
+  background: var(--christmas-paper-background, transparent);
 }
 
 .error {

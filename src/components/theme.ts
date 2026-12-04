@@ -23,8 +23,8 @@ export type ResolvedTheme = "light" | "dark";
 
 export const THEME_LIGHT_META_COLOR = "#24765d";
 export const THEME_DARK_META_COLOR = "#0f1513";
-export const CHRISTMAS_LIGHT_META_COLOR = "#a41430";
-export const CHRISTMAS_DARK_META_COLOR = "#781020";
+export const CHRISTMAS_LIGHT_META_COLOR = "#fff7eb";
+export const CHRISTMAS_DARK_META_COLOR = "#16271f";
 
 /** Amsterdam observes both December 25 and 26 as Christmas holidays. */
 export function getChristmasSeason(date: Date): string | null {

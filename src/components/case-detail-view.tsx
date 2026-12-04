@@ -74,7 +74,7 @@ export function CaseDetailView({
       <header className="case-detail-heading">
         <div>
           <p className="case-eyebrow">{tr("orderLabel")}</p>
-          <h2 id={titleId} ref={headingRef}>{orderNumber}</h2>
+          <h2 id={titleId} ref={headingRef} className="work-card-identifier">{orderNumber}</h2>
         </div>
         {headingActions ?? <span className="case-badges"><span className="case-phase">{phaseLabel}</span></span>}
       </header>

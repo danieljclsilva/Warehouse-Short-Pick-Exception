@@ -326,8 +326,8 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     const canOpenCase = mode !== "available" || canViewAllOpenCases;
     const elapsedBase = check.assignedAt ?? check.claimedAt ?? check.startedAt ?? check.createdAt;
     return <article className="check-card" key={check.id}>
-      <div className="check-card-head"><strong>{tr("orderLabel")} {check.orderNumber}</strong><span>{check.casePhase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></div>
-      <p className="check-card-item"><strong>{check.location}</strong><span>{check.sku} ×{check.quantity}</span></p>
+      <div className="check-card-head"><strong>{tr("orderLabel")} <span className="work-card-identifier">{check.orderNumber}</span></strong><span>{check.casePhase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></div>
+      <p className="check-card-item"><strong className="work-card-identifier">{check.location}</strong><span><span className="work-card-identifier">{check.sku}</span> ×{check.quantity}</span></p>
       {check.assigneeName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: check.assigneeName })}</span></p> : null}
       {check.assignedByName ? <p className="check-card-meta">{tr("checkAssignedBy", { name: check.assignedByName })}</p> : null}
       {elapsedBase && check.status !== "AVAILABLE" ? <p className="check-card-meta">{tr(check.status === "CLAIMED" ? "checkClaimedAgo" : "checkAssignedAgo", { age: formatCheckAge(elapsedBase) })}</p> : null}
