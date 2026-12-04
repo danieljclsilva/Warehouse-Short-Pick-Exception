@@ -554,3 +554,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - My Work shows reindeer tracks and a gold star after the retrieval request confirms there are no outstanding retrievals. The illustration uses existing space beneath the translated empty message.
 - A picker account in mobile Chrome at 320 and 390 px verified the greeting in English, Dutch, Polish, and Spanish. The trail appeared after a successful empty response, disappeared with pending or failed retrievals and during a refresh outage, and returned after confirming the last retrieval and restoring the connection. The Christmas toggle hid both the greeting and the trail.
 - All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, Drizzle validation and clean migration application, and the application and worker builds passed. Mobile browser coverage used emulation.
+
+### Daylight and candlelight polish
+
+- Moved the snow into the page gutters, with cool flakes in daylight and sparse warm flakes in dark mode. Joined the mobile sleigh silhouette and trail to the existing greeting and increased the size of the static garland bulbs. The desktop sidebar scene uses a daylight shadow or a warm halo and a fading snowbank, depending on appearance.
+- Kept the spacing and status palette. The dashboard illustrations scale down in narrower cards to clear three-digit counts.
+- Before-and-after Chrome snapshots matched at 1440, 1101, 390, and 320 px in both appearances. A picker opened a retrieval, and the administrator opened and dismissed the close-case dialog. All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation and clean application, and both builds passed locally.

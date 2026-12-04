@@ -32,15 +32,16 @@
 .metric strong { font-size: 30px; letter-spacing: -.05em; line-height: 1; }
 .toneBlue { border-top: 3px solid var(--tone-blue); }.toneMint { border-top: 3px solid var(--tone-mint); }.toneAmber { border-top: 3px solid var(--tone-amber); }.toneLavender { border-top: 3px solid var(--tone-lavender); }.toneRose { border-top: 3px solid var(--tone-rose); }.toneGray { border-top: 3px solid var(--tone-gray); }
 :global([data-christmas="true"]) .metric:nth-child(-n+2) {
+  --christmas-metric-art-size: min(clamp(46px, 5vw, 66px), max(0px, calc(100% - 78px)));
   border-color: var(--christmas-foil);
   color: var(--christmas-on-color);
 }
 :global([data-christmas="true"]) .metric:nth-child(-n+2) span { color: var(--christmas-on-color-muted); }
 :global([data-christmas="true"]) .metric:first-child {
-  background: var(--christmas-bells) right 6px bottom 5px / clamp(46px, 5vw, 66px) auto no-repeat, var(--christmas-fir-metric-background);
+  background: var(--christmas-bells) right 6px bottom 5px / var(--christmas-metric-art-size) auto no-repeat, var(--christmas-fir-metric-background);
 }
 :global([data-christmas="true"]) .metric:nth-child(2) {
-  background: var(--christmas-parcel) right 6px bottom 5px / clamp(46px, 5vw, 66px) auto no-repeat, var(--christmas-cranberry-metric-background);
+  background: var(--christmas-parcel) right 6px bottom 5px / var(--christmas-metric-art-size) auto no-repeat, var(--christmas-cranberry-metric-background);
 }
 .alert { border-radius: 10px; margin: 0; padding: 12px 14px; }
 .alert { background: var(--christmas-message-background, none), var(--coral-wash); color: var(--error-ink); }
