@@ -60,6 +60,10 @@
   --christmas-parcel: url("/christmas-parcel.svg");
   --christmas-candles: url("/christmas-candle.svg");
   --christmas-sprig: url("/christmas-sprig.svg");
+  --christmas-heading-art:
+    url("/christmas-heading-art.webp") right center / contain no-repeat,
+    radial-gradient(ellipse at 55% center, var(--christmas-heading-art-glow), transparent 70%);
+  --christmas-heading-art-glow: rgb(223 174 95 / 18%);
   --christmas-scene: url("/christmas-storybook.webp");
   --christmas-gilding: linear-gradient(90deg, transparent, var(--christmas-gold) 28% 72%, transparent);
   --christmas-candy-cane: repeating-linear-gradient(
@@ -70,9 +74,6 @@
 
   --christmas-paper-background: linear-gradient(125deg, var(--surface) 30%, var(--christmas-paper));
   --christmas-panel-background: var(--christmas-gilding) top / 100% 2px no-repeat, var(--christmas-paper-background);
-  --christmas-panel-trim-background:
-    url("/christmas-panel-trim.svg") center bottom 2px / auto var(--christmas-panel-trim-height, 15px) no-repeat,
-    var(--christmas-panel-background);
   --christmas-card-background:
     linear-gradient(var(--christmas-cranberry), var(--christmas-cranberry)) left / 3px 100% no-repeat,
     linear-gradient(115deg, var(--christmas-blush), var(--surface) 70%);
@@ -149,6 +150,7 @@
   --christmas-sleigh-ink: #efc779;
   --christmas-sleigh-trail: #d3a960;
   --christmas-candle-glow: radial-gradient(ellipse at top right, rgb(216 151 71 / 20%), transparent 49%);
+  --christmas-heading-art-glow: rgb(230 162 71 / 30%);
 }
 
 :root[data-christmas="true"] .work-card-identifier {
@@ -277,21 +279,26 @@
 }
 
 :root[data-christmas="true"] :is(
-  .empty-workspace, .invite-create-panel, .case-detail,
+  .empty-workspace, .invite-create-panel, .order-lookup-panel, .case-detail,
   .profile-card, .case-timeline-section
 ),
 :root[data-christmas="true"] .deep-case-panel:not(.case-overlay .deep-case-panel) {
   background: var(--christmas-panel-background);
 }
 
-:root[data-christmas="true"] .order-lookup-panel {
-  background: var(--christmas-panel-trim-background);
+:root[data-christmas="true"] #my-retrievals-title {
+  position: relative;
 }
 
-@media (min-width: 1100px) {
-  :root[data-christmas="true"] {
-    --christmas-panel-trim-height: 19px;
-  }
+:root[data-christmas="true"] #my-retrievals-title::after {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: -6px;
+  width: clamp(86px, 30vw, 128px);
+  height: 52px;
+  background: var(--christmas-heading-art);
+  pointer-events: none;
+  content: "";
 }
 
 :root[data-christmas="true"] :is(.profile-dialog, .scan-dialog, .case-overlay) {

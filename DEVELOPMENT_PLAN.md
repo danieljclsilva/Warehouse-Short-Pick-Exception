@@ -565,3 +565,8 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 
 - Added one small SVG with candles, bells, a candy cane, stars, and snow to the lower edge of the dashboard’s open case queue and the report card in My Work. The illustration stays inside existing padding in both appearances and only shows with the Christmas theme.
 - Chrome verified matching panel, heading, and control positions at 1440, 390, and 320 px with the theme on and off. Opening an order on the dashboard and finding it from My Work worked with the illustration present. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Larger storybook heading illustration
+
+- Replaced the footer trim with one illustration next to My retrievals and the desktop Open case queue. The original ImageGen brief called for a small vintage storybook scene with rounded cranberry and ivory candles, a striped candy cane, gold bells, and stars and snow on a sprig of fir. The transparent WebP is 26 KB.
+- Chrome verified clearance from text, filters, and retrieval cards at 1440, 930, 390, and 320 px in light and dark mode. All four translated mobile headings fit at 320 px. Order opening worked from both screens, and the theme toggle preserved positions. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
