@@ -534,7 +534,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                 onOpenCase={() => void openCase(item.caseId)}
                 onRetrieve={(result) => void confirmLineRetrieval(item.caseId, item.lineId, result)} />
             ))}
-          </div> : <p className="check-empty">{tr("noRetrievals")}</p>}
+          </div> : <p className={retrievalPage.total === 0 && !retrievalLoadFailed ? "check-empty retrieval-empty-confirmed" : "check-empty"}>{tr("noRetrievals")}</p>}
           <PaginationControls tr={tr} meta={retrievalPage} loading={busy} onPage={(page) => {
             void loadRetrievals(page).catch(() => {});
           }} />

@@ -25,12 +25,12 @@ export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
   return (
     <article className="check-card">
       <div className="check-card-head">
-        <strong>{tr("orderLabel")} {item.orderNumber}</strong>
+        <strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong>
         <span>{tr(item.retrievalState === "FAILED" ? "retrievalFailed" : "retrievalPending")}</span>
       </div>
       <p className="check-card-item">
-        <strong>{item.discoveredLocation ? `${tr("newLocation")} · ` : ""}{item.retrievalLocation}</strong>
-        <span>{item.sku} ×{item.quantity}</span>
+        <strong>{item.discoveredLocation ? `${tr("newLocation")} · ` : ""}<span className="work-card-identifier">{item.retrievalLocation}</span></strong>
+        <span><span className="work-card-identifier">{item.sku}</span> ×{item.quantity}</span>
       </p>
       {item.casePhase === "STAGED" && item.physicalLocation && (
         <p className="check-card-meta">{tr("retrievalDropOff", { location: item.physicalLocation })}</p>

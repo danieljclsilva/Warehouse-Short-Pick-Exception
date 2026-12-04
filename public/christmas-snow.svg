@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="184" height="152" viewBox="0 0 184 152">
+  <defs>
+    <path id="flake-arm" d="M0 0v-12m0 4-3-3m3 3 3-3m-3 7-2-2m2 2 2-2"/>
+    <g id="flake" fill="none" stroke="#b09a78" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#flake-arm"/>
+      <use href="#flake-arm" transform="rotate(60)"/>
+      <use href="#flake-arm" transform="rotate(120)"/>
+      <use href="#flake-arm" transform="rotate(180)"/>
+      <use href="#flake-arm" transform="rotate(240)"/>
+      <use href="#flake-arm" transform="rotate(300)"/>
+    </g>
+  </defs>
+  <use href="#flake" transform="translate(30 34) rotate(10)" opacity=".37"/>
+  <use href="#flake" transform="translate(125 111) rotate(25) scale(.8)" opacity=".32"/>
+  <path d="M158 30v8m-4-4h8M64 113v6m-3-3h6" fill="none" stroke="#b09a78" stroke-linecap="round" opacity=".38"/>
+  <path d="M83 17h.1m32 40h.1M55 73h.1m-38 50h.1m151-41h.1m-79 62h.1" fill="none" stroke="#b09a78" stroke-width="2.4" stroke-linecap="round" opacity=".38"/>
+</svg>

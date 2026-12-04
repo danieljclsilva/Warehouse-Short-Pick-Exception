@@ -340,7 +340,7 @@ button { color: inherit; }
 .check-notice { position: fixed; z-index: 120; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 32px), 480px); margin: 0; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--green); background: var(--green-wash); box-shadow: 0 16px 48px var(--shadow-strong); font-size: 13px; text-align: center; }
 .case-back-button { min-height: 44px; margin: -7px 0 18px; padding: 0 5px; border: 0; color: var(--green); background: transparent; font-size: 13px; font-weight: 650; cursor: pointer; }
 .case-back-button:disabled { opacity: .6; cursor: wait; }
-.case-detail-view { display: grid; gap: 15px; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); scroll-margin-top: 84px; }
+.case-detail-view { display: grid; gap: 15px; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--christmas-panel-background, var(--surface)); scroll-margin-top: 84px; }
 .case-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .case-detail-heading h2 { margin: 0; font-size: 29px; line-height: 1.2; letter-spacing: -.04em; }
 .case-detail-heading h2:focus { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
@@ -399,7 +399,7 @@ button { color: inherit; }
 .check-card { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .check-card-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .check-card-head strong { min-width: 0; flex: 1 1 auto; font-size: 15px; overflow-wrap: anywhere; }
-.check-card-head span { max-width: 100%; flex: 0 1 auto; padding: 4px 8px; border-radius: 5px; color: var(--green); background: var(--green-wash); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
+.check-card-head > span { max-width: 100%; flex: 0 1 auto; padding: 4px 8px; border-radius: 5px; color: var(--green); background: var(--green-wash); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
 .check-card-item { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0; color: var(--ink-soft); }
 .check-card-item strong, .check-card-item span { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .check-card-item strong { color: var(--ink); }
