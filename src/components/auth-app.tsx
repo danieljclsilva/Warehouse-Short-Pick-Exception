@@ -1072,10 +1072,10 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
             <div className="breadcrumb"><span>{tr("workspace")}</span><span className="breadcrumb-divider">/</span><strong>{tr(activeSection)}</strong></div>
             <div className="topbar-actions"><ThemePicker tr={tr} /><LanguagePicker locale={locale} label={tr("language")} onChange={changeLocale} /><span className="avatar avatar-small" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span></div>
           </header>
+          <div className="christmas-greeting">
+            <p>{tr("merryChristmas")}</p>
+          </div>
           <main className="workspace-content">
-            <div className="christmas-greeting">
-              <p>{tr("merryChristmas")}</p>
-            </div>
             {deepCaseId ? (
               <DeepCasePanel tr={tr} locale={locale} caseId={deepCaseId} lineId={deepLineId} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAct={user.permissions.some((permission) => ["REPORT_SHORT_PICK", "CLAIM_CHECK", "COMPLETE_CHECK", "ASSIGN_CHECK", "REASSIGN_CHECK", "CONFIRM_RETRIEVAL", "ADD_CASE_MESSAGE", "RESOLVE_CASE", "RECORD_REPLENISHMENT", "MARK_ORDER_STAGED"].includes(permission))} fromNotification={deepCaseFromNotification} overlay onClose={closeDeepCase} onOpenLive={openLiveCase} />
             ) : null}

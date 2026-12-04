@@ -1,3 +1,21 @@
+@font-face {
+  font-family: "Libre Baskerville";
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/libre-baskerville-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Libre Baskerville";
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/libre-baskerville-italic-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root[data-christmas="true"] {
   --canvas: #eef3ef;
   --surface: #fffbf2;
@@ -46,16 +64,19 @@
   --christmas-action-glaze: linear-gradient(180deg, rgb(255 230 180 / 15%), transparent 58%);
 
   --christmas-snow: url("/christmas-snow.svg");
-  --christmas-lights: url("/christmas-lights.svg") left bottom / 144px 14px repeat-x;
+  --christmas-lights: url("/christmas-lights.svg") left top / 144px 14px repeat-x;
+  --christmas-light-bloom:
+    radial-gradient(ellipse 10px 8px at 18px 10px, rgb(255 210 127 / 64%), transparent) left top / 36px 14px repeat-x;
+  --christmas-header-stripes:
+    repeating-linear-gradient(128deg, #ab1c3e 0 15px, #fff1d8 15px 26px, #1d714e 26px 31px, #fff1d8 31px 40px);
+  --christmas-header-color: linear-gradient(105deg, #7d142a, #a51638 62%, #86132b);
+  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #26604a, #113c2e 80%);
   --christmas-canvas-light:
     radial-gradient(ellipse 60% 430px at right 600px, #f9edd8, transparent),
     linear-gradient(165deg, #fcfefd, #e7f0ef 390px, transparent 770px);
-  --christmas-header-light: linear-gradient(105deg, #fbfdfc, transparent 70%);
   --christmas-sidebar-fir: radial-gradient(ellipse at top left, #20503b, #0c3028 84%);
   --christmas-scene-halo: rgb(214 234 231 / 28%);
   --christmas-scene-filter: drop-shadow(0 5px 5px rgb(6 31 39 / 62%));
-  --christmas-sleigh-ink: #92324b;
-  --christmas-sleigh-trail: #728b99;
   --christmas-bells: url("/christmas-bells.svg");
   --christmas-parcel: url("/christmas-parcel.svg");
   --christmas-candles: url("/christmas-candle.svg");
@@ -140,15 +161,12 @@
   --christmas-canvas-light:
     radial-gradient(ellipse 66% 500px at 88% top, rgb(224 144 65 / 23%), transparent),
     radial-gradient(ellipse at 51% 13%, rgb(35 70 61 / 45%), rgb(3 14 15 / 26%));
-  --christmas-header-light: radial-gradient(ellipse at 85% bottom, rgb(237 175 93 / 19%), transparent 59%);
-  --christmas-light-bloom:
-    radial-gradient(ellipse 10px 8px at 18px 10px, rgb(244 173 79 / 54%), transparent) left bottom / 36px 14px repeat-x;
+  --christmas-header-color: linear-gradient(105deg, #681024, #8f1532 60%, #72102a);
+  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #205441, #0d3026 83%);
   --christmas-sidebar-fir: radial-gradient(ellipse at top left, #1d4238, #091f1c 86%);
   --christmas-scene-halo: rgb(239 167 74 / 37%);
   --christmas-scene-filter: brightness(.84) saturate(.94);
   --christmas-scene-mask: linear-gradient(black 86%, transparent 100%);
-  --christmas-sleigh-ink: #efc779;
-  --christmas-sleigh-trail: #d3a960;
   --christmas-candle-glow: radial-gradient(ellipse at top right, rgb(216 151 71 / 20%), transparent 49%);
   --christmas-heading-art-glow: rgb(230 162 71 / 30%);
 }
@@ -169,7 +187,19 @@
 }
 
 :root[data-christmas="true"] .topbar {
-  background: var(--christmas-lights), var(--christmas-light-bloom, none), var(--christmas-header-light), var(--topbar);
+  --ink: #fff3df;
+  --muted: #f5ded7;
+  --input: #21382e;
+  --line-strong: #8da28f;
+  --hover: #74182c;
+  --green: #cbebcf;
+  --green-wash: #214638;
+  color-scheme: dark;
+  background:
+    var(--christmas-lights),
+    var(--christmas-light-bloom),
+    var(--christmas-header-stripes) left bottom / 100% 6px no-repeat,
+    var(--christmas-header-color);
   border-bottom-color: var(--christmas-foil);
 }
 
@@ -180,46 +210,50 @@
 :root[data-christmas="true"] .christmas-greeting {
   position: relative;
   display: block;
+  flex: none;
   height: 0;
+  pointer-events: none;
 }
 
 .christmas-greeting > p {
   position: absolute;
-  inset-inline-end: 0;
-  bottom: 7px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  inset: 0 0 auto;
+  isolation: isolate;
+  display: grid;
+  height: var(--workspace-intro-space);
+  overflow: hidden;
+  place-items: center;
   margin: 0;
-  color: var(--christmas-identifier-ink);
-  font: italic 600 clamp(13px, 1.5vw, 17px) / 1.25 Georgia, serif;
+  color: #fff0d6;
+  background: var(--christmas-banner-color);
+  box-shadow: inset 0 -1px var(--christmas-gold);
+  font: italic 600 clamp(14px, 1.9vw, 24px) / 1.2 "Libre Baskerville", Georgia, serif;
+  text-shadow: 0 1px 5px #0e2d24;
   white-space: nowrap;
 }
 
-.christmas-greeting > p::before {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  background: var(--christmas-gold);
-  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+.christmas-greeting > p::before,
+.christmas-greeting > p::after {
+  position: absolute;
+  inset-block: 0;
+  z-index: -1;
+  width: min(27%, calc(var(--workspace-intro-space) * 3.2));
+  background: url("/christmas-banner-garland.webp") left center / contain no-repeat;
   content: "";
+}
+
+.christmas-greeting > p::before {
+  inset-inline-start: 0;
+}
+
+.christmas-greeting > p::after {
+  inset-inline-end: 0;
+  transform: scaleX(-1);
 }
 
 @media (max-width: 760px) {
   :root[data-christmas="true"] .shell-main {
     --christmas-snow-edge: 14px;
-  }
-
-  .christmas-greeting > p::after {
-    position: absolute;
-    inset-inline-end: calc(100% + 10px);
-    bottom: -1px;
-    width: clamp(108px, 33vw, 126px);
-    height: 25px;
-    background: linear-gradient(90deg, var(--christmas-sleigh-ink) 70%, var(--christmas-sleigh-trail) 76%);
-    mask: url("/christmas-sleigh.svg") center / contain no-repeat;
-    pointer-events: none;
-    content: "";
   }
 }
 

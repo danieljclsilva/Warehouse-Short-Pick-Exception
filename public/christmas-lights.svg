@@ -10,5 +10,5 @@
   <use href="#bulb" transform="translate(18 7.3) rotate(-8)" fill="#edbc5d"/>
   <use href="#bulb" transform="translate(54 7.3) rotate(8)" fill="#c74a61"/>
   <use href="#bulb" transform="translate(90 7.3) rotate(-8)" fill="#89b185"/>
-  <use href="#bulb" transform="translate(126 7.3) rotate(8)" fill="#edbc5d"/>
+  <use href="#bulb" transform="translate(126 7.3) rotate(8)" fill="#fff2d6"/>
 </svg>

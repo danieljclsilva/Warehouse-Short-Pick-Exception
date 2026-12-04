@@ -570,3 +570,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 
 - Replaced the footer trim with one illustration next to My retrievals and the desktop Open case queue. The original ImageGen brief called for a small vintage storybook scene with rounded cranberry and ivory candles, a striped candy cane, gold bells, and stars and snow on a sprig of fir. The transparent WebP is 26 KB.
 - Chrome verified clearance from text, filters, and retrieval cards at 1440, 930, 390, and 320 px in light and dark mode. All four translated mobile headings fit at 320 px. Order opening worked from both screens, and the theme toggle preserved positions. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Cranberry header and illustrated greeting banner
+
+- Restored the cranberry workspace header with lights above the controls and red, cream, and green stripes below. An evergreen banner fills the existing space between the header and first section. Painted garlands frame the localized greeting in Libre Baskerville Italic, bundled with the font license and Latin Extended glyphs.
+- Generated the transparent 22 KB garland WebP with an ImageGen brief for a wide, vintage storybook corner of snowy fir, a cranberry bow, a candy cane, and gold and red ornaments.
+- Chrome verified both appearances at 1440, 390, and 320 px. All four greetings fit, the Polish font subset loaded, and the measured positions of controls and panels stayed the same with the theme on and off. Mobile navigation and automatic hiding after the seasonal cutoff passed. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.
