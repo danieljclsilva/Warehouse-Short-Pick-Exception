@@ -560,3 +560,8 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - Moved the snow into the page gutters, with cool flakes in daylight and sparse warm flakes in dark mode. Joined the mobile sleigh silhouette and trail to the existing greeting and increased the size of the static garland bulbs. The desktop sidebar scene uses a daylight shadow or a warm halo and a fading snowbank, depending on appearance.
 - Kept the spacing and status palette. The dashboard illustrations scale down in narrower cards to clear three-digit counts.
 - Before-and-after Chrome snapshots matched at 1440, 1101, 390, and 320 px in both appearances. A picker opened a retrieval, and the administrator opened and dismissed the close-case dialog. All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation and clean application, and both builds passed locally.
+
+### Illustrated panel trim
+
+- Added one small SVG with candles, bells, a candy cane, stars, and snow to the lower edge of the dashboard’s open case queue and the report card in My Work. The illustration stays inside existing padding in both appearances and only shows with the Christmas theme.
+- Chrome verified matching panel, heading, and control positions at 1440, 390, and 320 px with the theme on and off. Opening an order on the dashboard and finding it from My Work worked with the illustration present. All 519 tests, lint, type checking, migration validation and clean application, and both builds passed locally.

@@ -70,6 +70,9 @@
 
   --christmas-paper-background: linear-gradient(125deg, var(--surface) 30%, var(--christmas-paper));
   --christmas-panel-background: var(--christmas-gilding) top / 100% 2px no-repeat, var(--christmas-paper-background);
+  --christmas-panel-trim-background:
+    url("/christmas-panel-trim.svg") center bottom 2px / auto var(--christmas-panel-trim-height, 15px) no-repeat,
+    var(--christmas-panel-background);
   --christmas-card-background:
     linear-gradient(var(--christmas-cranberry), var(--christmas-cranberry)) left / 3px 100% no-repeat,
     linear-gradient(115deg, var(--christmas-blush), var(--surface) 70%);
@@ -274,11 +277,21 @@
 }
 
 :root[data-christmas="true"] :is(
-  .empty-workspace, .invite-create-panel, .order-lookup-panel, .case-detail,
+  .empty-workspace, .invite-create-panel, .case-detail,
   .profile-card, .case-timeline-section
 ),
 :root[data-christmas="true"] .deep-case-panel:not(.case-overlay .deep-case-panel) {
   background: var(--christmas-panel-background);
+}
+
+:root[data-christmas="true"] .order-lookup-panel {
+  background: var(--christmas-panel-trim-background);
+}
+
+@media (min-width: 1100px) {
+  :root[data-christmas="true"] {
+    --christmas-panel-trim-height: 19px;
+  }
 }
 
 :root[data-christmas="true"] :is(.profile-dialog, .scan-dialog, .case-overlay) {

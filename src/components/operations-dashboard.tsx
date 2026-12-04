@@ -538,7 +538,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
         <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={closeManualPanel} disabled={busy}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (manualOrderChecked && historicalCases.length > 0 && !confirmHistory)}>{manualOrderChecked ? tr(busy ? "saving" : "saveManualCase") : tr(busy ? "checkingOrder" : "findOrder")}</button></div>
       </form>
     </section>}
-    <section className={styles.queue}>
+    <section className={`${styles.queue} ${styles.openQueue}`}>
       <div className={styles.queueHeader}><div><p className={styles.eyebrow}>{tr("liveOperations")}</p><h2>{tr("openCaseQueue")}</h2></div><span className={styles.count}>{loadedFilters === filters ? pageMeta.total : "—"}</span></div>
       <div className={styles.filters}>
         <label className={styles.search}><span className={styles.srOnly}>{tr("searchCases")}</span><input type="search" maxLength={120} placeholder={tr("searchCasesPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
