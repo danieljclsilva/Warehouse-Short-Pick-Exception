@@ -44,6 +44,7 @@ type ThresholdState = Record<PreferenceKey, number | null>;
 
 export type NotificationOpenTarget = { caseId: string; lineId: string | null; notification: NotificationRecord };
 type Props = {
+  sound?: { enabled: boolean; failed: boolean; toggle: () => Promise<void> };
   tr: Translator;
   locale: string;
   canManagePreferences: boolean;
@@ -163,7 +164,7 @@ function normalizeThresholds(raw: Record<string, unknown> | undefined): Threshol
 async function readBody<T>(response: Response): Promise<T> {
   return (await response.json().catch(() => ({}))) as T;
 }
-export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCase, onReviewPhotos, onUnreadChange, focusedNotificationId, onNotificationConsumed, recipientScope = null }: Props) {
+export function NotificationCenter({ sound, tr, locale, canManagePreferences, onOpenCase, onReviewPhotos, onUnreadChange, focusedNotificationId, onNotificationConsumed, recipientScope = null }: Props) {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -256,7 +257,7 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
         if (!silent) setLoading(false);
         return;
       }
-      setError(cause instanceof Error ? cause.message : tr("notificationsLoadError"));
+      setError(tr(cause instanceof TypeError ? "connectionFailed" : "notificationsLoadError"));
       if (!silent) setLoading(false);
     }
   }, [tr, applyServerCount]);
@@ -272,7 +273,7 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
       setThresholds(normalizeThresholds(body.thresholdMinutes));
       setPreferencesError("");
     } catch (cause) {
-      setPreferencesError(cause instanceof Error ? cause.message : tr("notificationPreferencesLoadError"));
+      setPreferencesError(tr(cause instanceof TypeError ? "connectionFailed" : "notificationPreferencesLoadError"));
     } finally {
       setPreferencesLoading(false);
     }
@@ -349,7 +350,7 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
       applyServerCount(nextUnread, scope);
     } catch (cause) {
       if (!mountedRef.current || recipientScopeRef.current !== scope) return;
-      setMarkAllError(cause instanceof Error ? cause.message : tr("markAllNotificationsReadError"));
+      setMarkAllError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "markAllNotificationsReadError"));
     } finally {
       if (mountedRef.current && recipientScopeRef.current === scope) setMarkAllBusy(false);
       guard.invalidate();
@@ -471,7 +472,7 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
       if (body.thresholdMinutes) setThresholds(normalizeThresholds(body.thresholdMinutes));
       setSaved(true);
     } catch (cause) {
-      setPreferencesError(cause instanceof Error ? cause.message : tr("notificationPreferencesSaveError"));
+      setPreferencesError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "notificationPreferencesSaveError"));
     } finally {
       setSavingPreferences(false);
     }
@@ -535,6 +536,11 @@ export function NotificationCenter({ tr, locale, canManagePreferences, onOpenCas
       </section>
 
       <section className={`${styles.section} ${styles.pushSettingsSection} ${pushEnabledHere === false ? styles.pushSectionFirst : ""}`}>
+        {sound && <div className="assignment-sound">
+          <label><input type="checkbox" checked={sound.enabled} onChange={() => void sound.toggle()} />{tr("assignmentChime")}</label>
+          <small>{tr("chimeHint")}</small>
+          {sound.failed && <p role="alert">{tr("chimeUnavailable")}</p>}
+        </div>}
         <PushSettings tr={tr} locale={locale} onDeviceEnabledChange={setPushEnabledHere} />
       </section>
 

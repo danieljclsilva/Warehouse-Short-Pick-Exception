@@ -254,6 +254,7 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select">, caseId: st
     responsibleIdentifier: record.currentCaseResponsibleUserId ? identifiers.get(record.currentCaseResponsibleUserId) ?? null : null,
     missingCount: unresolvedLines.reduce((total, line) => total + line.missingQuantity, 0), checkingCount, currentIssue,
     lines: lines.map((line) => ({ ...line, location: line.originalLocation, quantity: line.missingQuantity,
+      retrievalResponsibleName: line.retrievalResponsibleUserId ? names.get(line.retrievalResponsibleUserId) ?? null : null,
       responsibleName: line.currentResponsibleUserId ? (names.get(line.currentResponsibleUserId) ?? null) : null,
       reporterName: names.get(line.reportedByUserId) ?? null, reporterIdentifier: identifiers.get(line.reportedByUserId) ?? null })),
     checks: checks.map((check) => { const workerId = check.assignedToUserId ?? check.claimedByUserId; return { ...check, assigneeName: workerId ? (names.get(workerId) ?? null) : null }; }),

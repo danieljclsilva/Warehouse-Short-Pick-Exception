@@ -275,7 +275,7 @@
   background: var(--christmas-sidebar-fir);
 }
 
-@media (min-height: 840px) {
+@media (min-width: 761px) and (min-height: 840px) {
   :root[data-christmas="true"] .sidebar {
     --christmas-scene-size: clamp(90px, calc(100dvh - 747px), 220px);
     --christmas-scene-bottom: 154px;
@@ -505,4 +505,31 @@
     width: 110px;
     padding-inline: 8px 14px;
   }
+}
+
+/* Keep the scene in the brand row when the menu can fill the entire drawer. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 839px) {
+  :root[data-christmas="true"] .sidebar { padding-top: 5px; }
+  :root[data-christmas="true"] .sidebar-brand {
+    width: 100%;
+    gap: 8px;
+    padding-inline-end: 0;
+  }
+  :root[data-christmas="true"] .sidebar-brand::after {
+    content: "";
+    flex: 1 1 0;
+    height: clamp(72px, 23vw, 94px);
+    background:
+      var(--christmas-scene) center / contain no-repeat,
+      radial-gradient(ellipse closest-side, var(--christmas-scene-halo), transparent);
+    filter: var(--christmas-scene-filter);
+    mask-image: var(--christmas-scene-mask, none);
+    pointer-events: none;
+  }
+  :root[data-christmas="true"] .sidebar-label { margin-top: 2px; }
+}
+
+@media (max-width: 760px) {
+  :root[data-christmas="true"] .mobile-notifications span { color: #72142b; }
+  :root[data-christmas="true"] .mobile-preferences { --ink: #fff3df; --input: #21382e; --muted: #e5eee0; color-scheme: dark; }
 }

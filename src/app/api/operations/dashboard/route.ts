@@ -12,6 +12,7 @@ export async function GET(request: Request) {
     const parsed = operationsDashboardQuerySchema.parse({
       page, pageSize, closedPage: params.get("closedPage") ?? undefined,
       q: params.get("q") ?? undefined, phase: params.get("phase") ?? undefined,
+      action: params.get("action") ?? undefined,
       sort: params.get("sort") ?? undefined,
     });
     return Response.json(await getOperationsDashboard(auth, parsed));

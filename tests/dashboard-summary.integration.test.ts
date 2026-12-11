@@ -133,7 +133,7 @@ describeDatabase("F10 global dashboard summary against PostgreSQL", () => {
     // Case B (STAGED, lenient 1440-min config, aged 60m -> NOT over threshold): OPEN x2 + FOUND x1.
     const caseB = await makeCase("STAGED", lenient.id, aged);
     await makeLine(caseB.id, "OPEN", 2);
-    await makeLine(caseB.id, "FOUND", 1);
+    const failedLine = await makeLine(caseB.id, "FOUND", 1, { retrievalState: "FAILED" });
     // Case C (CLOSED, resolved 48h ago): excluded from open metrics and from resolvedToday.
     const caseC = await makeCase("CLOSED", lenient.id, new Date(businessNow.getTime() - 48 * 60 * 60_000));
     // Legacy inconsistent data on a closed case must not leak into open totals.
@@ -152,6 +152,15 @@ describeDatabase("F10 global dashboard summary against PostgreSQL", () => {
       narrowOne = await getOperationsDashboard(auth, { page: 1, pageSize: 1 });
       narrowTwo = await getOperationsDashboard(auth, { page: 2, pageSize: 1 });
       wide = await getOperationsDashboard(auth, { page: 1, pageSize: 100 });
+      const overdue = await getOperationsDashboard(auth, { action: "OVERDUE", q: caseA.orderNumber });
+      expect(overdue.cases.map(item => item.id)).toEqual([caseA.id]);
+      expect((await getOperationsDashboard(auth, { action: "OVERDUE", q: caseB.orderNumber })).total).toBe(0);
+      for (const action of ["FAILED", "UNASSIGNED"] as const) {
+        const filtered = await getOperationsDashboard(auth, { action, q: failedLine.sku.toLowerCase(), pageSize: 1 });
+        expect(filtered.cases.map(item => item.id)).toEqual([caseB.id]);
+        expect(filtered.metrics).toEqual(wide.metrics);
+        expect((await getOperationsDashboard(auth, { action, q: failedLine.originalLocation, phase: "PICKING" })).total).toBe(0);
+      }
       // Domain read and API route read agree.
       viaRoute = await dashboardRoute(request("/api/operations/dashboard?page=1&pageSize=1", "GET", undefined, managerCookie));
     } finally {

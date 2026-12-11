@@ -197,6 +197,17 @@ async function run() {
   const checkerTwo = await login(await createUser("checker-two", "TROUBLESHOOTER"));
   const leader = await login(await createUser("leader", "TEAM_LEADER"));
 
+  if (process.argv.includes("--browser")) {
+    if (!databaseClient) throw new Error("Missing browser test database");
+    const db = drizzle(databaseClient, { schema });
+    const pinHash = await hashPin(pin);
+    await db.insert(schema.users).values(Array.from({ length: 100 }, (_, i) => ({
+      identifier: `directory-${i}`, displayName: `Directory ${i}`, pinHash,
+      role: "PICKER" as const, permissions: defaultPermissions("PICKER"),
+    })));
+    const { runBrowserTests } = await import("./browser-workflows");
+    return runBrowserTests(appUrl, picker, checker, leader, pin);
+  }
   console.log("[e2e] running flow A");
   // A. Simple picker report, location found, retrieval, and closure.
   const simple = await createCase(picker, `${suffix}01`);

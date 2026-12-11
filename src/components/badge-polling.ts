@@ -31,11 +31,12 @@ export type BadgePollDeps = {
   /** Synchronous still-current check: same user object, same generation, still enabled. */
   isCurrent: () => boolean;
   fetchJson: (url: string) => Promise<BadgeFetchResponse>;
+  onAssignment?: (timestamp: string | null) => void;
   setUnreadCount: (count: number) => void;
   setPendingPhotoCount: (count: number) => void;
 };
 
-type NotificationsBody = { unreadCount?: number };
+type NotificationsBody = { unreadCount?: number; latestAssignment?: string | null };
 type PhotoQueueBody = { photos?: unknown[]; total?: number };
 
 /** Sequential badge refresh that drops stale generations instead of writing them. */
@@ -43,16 +44,18 @@ export async function refreshBadgeCounts({
   user,
   isCurrent,
   fetchJson,
+  onAssignment,
   setUnreadCount,
   setPendingPhotoCount,
 }: BadgePollDeps): Promise<void> {
   if (!user || !isCurrent()) return;
   try {
-    const response = await fetchJson("/api/notifications");
+    const response = await fetchJson("/api/notifications/badge");
     if (!isCurrent()) return;
     if (response.ok) {
       const body = (await response.json()) as NotificationsBody;
       if (!isCurrent()) return;
+      onAssignment?.(body.latestAssignment ?? null);
       if (typeof body.unreadCount === "number") setUnreadCount(body.unreadCount);
     }
   } catch {

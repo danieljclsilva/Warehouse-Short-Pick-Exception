@@ -60,7 +60,7 @@ export function SharedCaseLineCard({
   projections,
   actions,
   showRetrievalNotRequired = true,
-  retrievalPrompt,
+  deliveryLocation,
   additionalDetails,
 }: {
   tr: SharedTranslator;
@@ -70,7 +70,7 @@ export function SharedCaseLineCard({
   projections: Map<string, SharedLineProjection>;
   actions: SharedLineActions;
   showRetrievalNotRequired?: boolean;
-  retrievalPrompt?: React.ReactNode;
+  deliveryLocation?: string | null;
   additionalDetails?: React.ReactNode;
 }) {
   const status = lineStatus(line, projections);
@@ -98,8 +98,8 @@ export function SharedCaseLineCard({
         <CaseStatusBadge kind="line" status={status} retrievalState={line.retrievalState} tr={tr} />
       </div>
       {line.discoveredLocation ? <p className="case-discovered-location">{tr("newLocation" as MessageKey)}: <strong className="work-card-identifier">{line.discoveredLocation}</strong></p> : null}
-      {line.responsibleName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: line.responsibleName })}</span></p> : null}
-      {line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: line.retrievalResponsibleName })}</span></p> : null}
+      {line.responsibleName && !line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr(line.state === "CHECKING" ? "checkerByName" : "ownerByName", { name: line.responsibleName })}</span></p> : null}
+      {line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr("retrieverByName", { name: line.retrievalResponsibleName })}</span></p> : null}
       {additionalDetails}
       {replenishment !== "NONE" ? <p className="replenishment-badge" data-state={replenishment}>{tr(`replenishmentState${replenishment}` as MessageKey)}{replenishmentNote ? ` · ${replenishmentNote}` : ""}{replenishmentActor ? ` · ${replenishmentActor}` : ""}</p> : null}
       {showRetrievalNotRequired && retrieval === "NOT_REQUIRED" && casePhase !== "STAGED" ? <p className="retrieval-badge" data-state="NOT_REQUIRED">{tr("retrievalNotRequired")}</p> : null}
@@ -111,7 +111,12 @@ export function SharedCaseLineCard({
           <button className="secondary-button" type="button" disabled={Boolean(actions.busyId)} onClick={() => void actions.onRequestCheck?.(line.id)}>{tr("requestAnotherCheck")}</button>
         </div>
       ) : null}
-      {retrievalPending ? retrievalPrompt : null}
+      {retrievalPending && <p className="retrieval-instructions">
+        {tr("collectFrom", { location: line.discoveredLocation || line.location })}
+        {casePhase === "STAGED" && deliveryLocation && <>
+          <br />{tr("retrievalDropOff", { location: deliveryLocation })}
+        </>}
+      </p>}
       {retrievalPending ? (
         <div className="check-card-actions">
           <button className="secondary-button" type="button" disabled={Boolean(actions.busyId)} onClick={() => actions.onRetrieve(line.id, "FAILED")}>{tr("reportRetrievalFailed")}</button>

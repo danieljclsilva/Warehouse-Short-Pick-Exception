@@ -310,7 +310,7 @@ export function ScanInput({ value, onChange, onScannedExtra, tr, scanKind, field
             onChange(formatted);
             if (caret !== null && caret < raw.length) requestAnimationFrame(() => inputRef.current?.setSelectionRange(caret + formatted.length - raw.length, caret + formatted.length - raw.length));
           }} onBlur={handleBlur} onKeyDown={handleKeyDown} />
-        <button type="button" className="scan-button" aria-label={tr("scanButtonLabel", { field: fieldLabel })} title={tr("scanButtonLabel", { field: fieldLabel })} onClick={openScanner}>
+        <button type="button" className="scan-button" disabled={inputProps.disabled} aria-label={tr("scanButtonLabel", { field: fieldLabel })} title={tr("scanButtonLabel", { field: fieldLabel })} onClick={openScanner}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" /><path d="M4 12h16" /></svg>
         </button>
       </div>

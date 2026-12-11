@@ -21,7 +21,6 @@ import {
 } from "./analytics/derive";
 import {
   AnalyticsFilters,
-  isoDay,
   presetRange,
   type ActiveFilterChip,
   type AnalyticsFilterState,
@@ -142,11 +141,8 @@ const EMPTY_KPIS: AnalyticsResponse["kpis"] = {
 };
 
 function defaultFilters(): FilterState {
-  const to = new Date();
-  const from = new Date(to);
-  from.setDate(from.getDate() - 30);
   return {
-    from: isoDay(from), to: isoDay(to), orderNumber: "", location: "", sku: "", phase: "", resolution: "", source: "", configVersion: "", pickerUserId: "", checkerUserId: "", troubleshooterUserId: "", role: "",
+    ...presetRange(30, new Date()), orderNumber: "", location: "", sku: "", phase: "", resolution: "", source: "", configVersion: "", pickerUserId: "", checkerUserId: "", troubleshooterUserId: "", role: "",
   };
 }
 

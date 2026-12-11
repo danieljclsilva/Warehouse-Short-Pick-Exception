@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { auditLog, caseEvents, caseMessages, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
 import { addLineSchema, CaseApiError, createCaseSchema, getCaseForUser, getExistingOrderCase, hasCurrentCaseResponsibility, normalizeOrderNumber, projectLines } from "@/server/cases";
-import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
+import { aggregateCaseDisplayStatus, hasPendingRetrievalObligation } from "@/domain/case-display-status";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { getConfigurationVersion, getCurrentConfiguration, normalizeConfigurationValues } from "@/server/configuration";
@@ -41,6 +41,7 @@ function requireManager(auth: AuthContext) {
 export const operationsDashboardQuerySchema = paginationQuerySchema.extend({
   closedPage: z.coerce.number().int().min(1).max(10_000).default(1),
   q: z.string().trim().max(120).default(""),
+  action: z.enum(["ALL", "UNCLAIMED", "FAILED", "UNASSIGNED", "OVERDUE"]).default("ALL"),
   phase: z.enum(["ALL", "PICKING", "STAGED"]).default("ALL"),
   sort: z.enum(["OLDEST", "NEWEST", "ORDER"]).default("OLDEST"),
 });
@@ -53,9 +54,46 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const configuration = (await getCurrentConfiguration(db)).values;
   const threshold = configuration.CRITICAL_THRESHOLD_MINUTES;
+  // Working-clock over-threshold spans ALL open cases with each case's pinned
+  // schedule: minimal id/createdAt/config join counted in JS (no lines/messages).
+  const overThresholdRows = await db.select({ id: orderCases.id, createdAt: orderCases.createdAt, values: configurationVersions.values })
+    .from(orderCases).innerJoin(configurationVersions, eq(orderCases.configurationVersionId, configurationVersions.id)).where(activePhase);
+  const overdueIds: string[] = [];
+  for (const candidate of overThresholdRows) {
+    const candidateConfig = normalizeConfigurationValues(candidate.values);
+    if (elapsedWorkingMinutes(candidate.createdAt, now, workingHoursFromConfiguration(candidateConfig), now) >= candidateConfig.CRITICAL_THRESHOLD_MINUTES) overdueIds.push(candidate.id);
+  }
+  const openLine = and(eq(shortPickLines.caseId, orderCases.id), notInArray(shortPickLines.state, ["RESOLVED", "CANCELLED"]));
+  const pendingRetrieval = and(
+    or(eq(shortPickLines.state, "FOUND"), eq(shortPickLines.replenishmentState, "COMPLETED")),
+    inArray(shortPickLines.retrievalState, ["PENDING", "IN_PROGRESS", "FAILED"]),
+  );
+  const actionFilter = {
+    ALL: undefined,
+    OVERDUE: inArray(orderCases.id, overdueIds),
+    UNCLAIMED: sql`exists (
+      select 1 from ${shortPickLines} join ${checkTasks} on ${checkTasks.shortPickLineId} = ${shortPickLines.id}
+      where ${openLine} and ${shortPickLines.state} = 'OPEN' and ${checkTasks.status} = 'AVAILABLE'
+        and not (${pendingRetrieval})
+    )`,
+    FAILED: sql`exists (select 1 from ${shortPickLines} where ${openLine} and ${shortPickLines.retrievalState} = 'FAILED')`,
+    UNASSIGNED: and(eq(orderCases.phase, "STAGED"), or(
+      sql`${orderCases.currentCaseResponsibleUserId} is null`,
+      sql`exists (select 1 from ${shortPickLines} where ${openLine} and ${pendingRetrieval}
+        and ${shortPickLines.retrievalResponsibleUserId} is null)`,
+    )),
+  }[parsed.action];
   const queueFilter = and(
+    actionFilter,
     parsed.phase === "ALL" ? activePhase : eq(orderCases.phase, parsed.phase),
     parsed.q ? or(
+      sql`exists (
+        select 1 from ${shortPickLines} where ${shortPickLines.caseId} = ${orderCases.id}
+          and (strpos(lower(${shortPickLines.sku}), lower(${parsed.q})) > 0
+            or strpos(lower(${shortPickLines.originalLocation}), lower(${normalizeWarehouseLocation(parsed.q)})) > 0
+            or strpos(lower(${shortPickLines.discoveredLocation}), lower(${normalizeWarehouseLocation(parsed.q)})) > 0)
+      )`,
+      sql`strpos(lower(${orderCases.physicalLocation}), lower(${parsed.q})) > 0`,
       sql`strpos(${orderCases.orderNumber}, ${parsed.q}) > 0`,
       sql`exists (
         select 1 from ${users}
@@ -115,7 +153,11 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
     const attentionLevel = elapsedWorkingMinutesValue >= caseConfiguration.CRITICAL_THRESHOLD_MINUTES ? "CRITICAL"
       : elapsedWorkingMinutesValue >= caseConfiguration.ATTENTION_THRESHOLD_MINUTES ? "ATTENTION"
         : elapsedWorkingMinutesValue >= caseConfiguration.WARNING_THRESHOLD_MINUTES ? "WARNING" : "NORMAL";
-    return { ...row, pickerName: row.pickingUserId ? names.get(row.pickingUserId) ?? null : null,
+    const participantNames = (people: Array<string | null>) => [...new Set(people.flatMap(id => id && names.has(id) ? [names.get(id)!] : []))];
+    const checkerNames = participantNames(ownChecks.filter(task => task.status === "CLAIMED" || task.status === "ASSIGNED")
+      .map(task => task.assignedToUserId ?? task.claimedByUserId));
+    const retrieverNames = participantNames(ownLines.filter(hasPendingRetrievalObligation).map(line => line.retrievalResponsibleUserId));
+    return { ...row, checkerNames, retrieverNames, pickerName: row.pickingUserId ? names.get(row.pickingUserId) ?? null : null,
       pickerIdentifier: row.pickingUserId ? identifiers.get(row.pickingUserId) ?? null : null,
       responsibleName: row.currentCaseResponsibleUserId ? names.get(row.currentCaseResponsibleUserId) ?? null : null,
       responsibleIdentifier: row.currentCaseResponsibleUserId ? identifiers.get(row.currentCaseResponsibleUserId) ?? null : null,
@@ -140,18 +182,9 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
     db.select({ count: sql<number>`count(*)::int` }).from(orderCases).where(eq(orderCases.phase, "STAGED")),
     db.select({ total: sql<number>`coalesce(sum(${shortPickLines.missingQuantity})::int, 0)` }).from(shortPickLines).innerJoin(orderCases, eq(shortPickLines.caseId, orderCases.id)).where(openLineFilter),
   ]);
-  // Working-clock over-threshold spans ALL open cases with each case's pinned
-  // schedule: minimal id/createdAt/config join counted in JS (no lines/messages).
-  const overThresholdRows = await db.select({ id: orderCases.id, createdAt: orderCases.createdAt, values: configurationVersions.values })
-    .from(orderCases).innerJoin(configurationVersions, eq(orderCases.configurationVersionId, configurationVersions.id)).where(activePhase);
-  let globalOverThresholdCount = 0;
-  for (const candidate of overThresholdRows) {
-    const candidateConfig = normalizeConfigurationValues(candidate.values);
-    if (elapsedWorkingMinutes(candidate.createdAt, now, workingHoursFromConfiguration(candidateConfig), now) >= candidateConfig.CRITICAL_THRESHOLD_MINUTES) globalOverThresholdCount += 1;
-  }
   const resolvedToday = resolved?.count ?? 0;
   const summary = { openCases: overThresholdRows.length, openLines: globalOpenLines?.count ?? 0, checking: globalChecking?.count ?? 0,
-    staged: globalStaged?.count ?? 0, overThreshold: globalOverThresholdCount, resolvedToday,
+    staged: globalStaged?.count ?? 0, overThreshold: overdueIds.length, resolvedToday,
     openMissingQuantity: globalMissing?.total ?? 0 };
   const closedSchedules = new Map(versionRows.map((row) => [row.id, workingHoursFromConfiguration(row.values)]));
   return { metrics: {
