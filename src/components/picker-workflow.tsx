@@ -1,5 +1,7 @@
 "use client";
 
+import { mergeTimeline, syncCaseUrl } from "./case-navigation";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale, MessageKey } from "@/i18n/messages";
 import { ScanInput } from "@/components/scan-input";
@@ -11,7 +13,6 @@ import { ErrorLogPrompt, ErrorLogReminderStrip, type ErrorLogPromptEntry } from 
 import { SharedCaseLineCard } from "@/components/case-line-card";
 import { PaginationControls, type PageMeta } from "@/components/pagination-controls";
 import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
-import { useVisibilityPolling } from "@/components/use-visibility-polling";
 import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
 type RetrievalPage = PageMeta & { retrievals: RetrievalItem[] };
@@ -21,6 +22,7 @@ type OrderCase = {
   orderNumber: string;
   phase: string;
   physicalState: string;
+  physicalLocation?: string | null;
   stagingLocation?: string;
   createdAt: string;
   resolvedAt?: string | null;
@@ -138,7 +140,7 @@ function LocationReportForm({ tr, caseId, lineId, onReported }: {
       setValue("");
       await onReported();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("reportLocationFailed" as MessageKey));
+      setError(cause instanceof TypeError ? tr("submissionUnconfirmed") : tr("reportLocationFailed"));
     } finally {
       setBusy(false);
     }
@@ -161,6 +163,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const [timelinePages, setTimelinePages] = useState<Record<string, number>>({});
   const [openCaseTabs, setOpenCaseTabs] = useState<OpenCaseTab[]>([]);
   const [openCasesLoading, setOpenCasesLoading] = useState(canViewOwnCases);
+  const [tabsFailed, setTabsFailed] = useState(false);
   const openCaseRequest = useRef(0);
   const [retrievalPage, setRetrievalPage] = useState<RetrievalPage | null>(null);
   const [retrievalLoadFailed, setRetrievalLoadFailed] = useState(false);
@@ -168,19 +171,32 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const retrievalRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const errorAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorAlert.current?.scrollIntoView({ block: "center" });
+  }, [error]);
   const [orderNumber, setOrderNumber] = useState("");
-  const [activeCase, setActiveCase] = useState<OrderCase | null>(null);
-  const [pendingOrder, setPendingOrder] = useState("");
-  const [confirmedHistoricalCaseIds, setConfirmedHistoricalCaseIds] = useState<string[]>([]);
+  // A new report and an existing case cannot both own the line form.
+  const [selection, setSelection] = useState<
+    | { kind: "new"; orderNumber: string; historicalIds: string[] }
+    | { kind: "existing"; record: OrderCase }
+    | null
+  >(null);
+  const activeCase = selection?.kind === "existing" ? selection.record : null;
+  const pendingOrder = selection?.kind === "new" ? selection.orderNumber : "";
+  const confirmedHistoricalCaseIds = selection?.kind === "new" ? selection.historicalIds : [];
   const [history, setHistory] = useState<PriorCase[]>([]);
   const [normalizedOrder, setNormalizedOrder] = useState("");
   const [historyDraftOrder, setHistoryDraftOrder] = useState("");
   const [showLineForm, setShowLineForm] = useState(false);
   const [location, setLocation] = useState("");
   const [sku, setSku] = useState("");
-  const [quantity, setQuantity] = useState(1);
+  const [quantityText, setQuantity] = useState("1");
+  const quantity = Number(quantityText);
   const [duplicateLine, setDuplicateLine] = useState<ShortPickLine | null>(null);
   const [stageConfirm, setStageConfirm] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const [lineError, setLineError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
   const [caseMessage, setCaseMessage] = useState("");
   const [errorLogPrompt, setErrorLogPrompt] = useState<ErrorLogPromptEntry | null>(null);
@@ -193,29 +209,33 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
 
   const activeCaseId = activeCase?.id;
   const fetchOpenCaseTabs = useCallback(async () => {
-    const response = await fetch("/api/picker/cases?page=1&pageSize=100", { credentials: "same-origin", cache: "no-store" });
-    const body = await readBody(response);
-    if (!response.ok) throw new Error(tr("caseLoadError"));
-    return (body.cases || []).map(({ id, orderNumber }) => ({ id, orderNumber }));
+    const tabs = new Map<string, OpenCaseTab>();
+    for (let page = 1; ; page++) {
+      const response = await fetch(`/api/picker/cases?page=${page}&pageSize=100`, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error(tr("caseLoadError"));
+      const body = await response.json() as PageMeta & { cases: OpenCaseTab[] };
+      for (const { id, orderNumber } of body.cases) tabs.set(id, { id, orderNumber });
+      if (page >= body.totalPages || !body.cases.length) return [...tabs.values()];
+    }
   }, [tr]);
   const loadOpenCaseTabs = useCallback(async (background = false) => {
     if (!canViewOwnCases) return;
     const request = ++openCaseRequest.current;
     try {
       const tabs = await fetchOpenCaseTabs();
-      if (request === openCaseRequest.current) setOpenCaseTabs(tabs);
+      if (request === openCaseRequest.current) {
+        setOpenCaseTabs(tabs);
+        setTabsFailed(false);
+      }
     } catch (cause) {
-      if (!background && request === openCaseRequest.current) setError(cause instanceof Error ? cause.message : tr("caseLoadError"));
+      if (request !== openCaseRequest.current) return;
+      setTabsFailed(true);
+      if (background) throw cause;
     } finally {
       if (request === openCaseRequest.current) setOpenCasesLoading(false);
     }
-  }, [canViewOwnCases, fetchOpenCaseTabs, tr]);
-  useEffect(() => {
-    if (!canViewOwnCases) return;
-    const timer = window.setTimeout(() => { void loadOpenCaseTabs(); }, 0);
-    return () => { window.clearTimeout(timer); openCaseRequest.current += 1; };
-  }, [canViewOwnCases, loadOpenCaseTabs]);
-  useVisibilityPolling(() => loadOpenCaseTabs(true), 5_000, canViewOwnCases, { immediate: false });
+  }, [canViewOwnCases, fetchOpenCaseTabs]);
+  useLiveRefresh(() => loadOpenCaseTabs(true), 5_000, canViewOwnCases);
   const refreshLiveData = useCallback(async () => {
     if (activeCaseId) {
       const timelinePage = timelinePages[activeCaseId] ?? 1;
@@ -223,7 +243,9 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       const body = await readBody(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
       const updated = withReplenishmentFolded(body.case);
-      setActiveCase((current) => current?.id === activeCaseId ? updated : current);
+      setSelection(current => current?.kind === "existing" && current.record.id === activeCaseId
+        && (current.record.eventsPagination?.page ?? 1) === timelinePage
+        ? { kind: "existing", record: mergeTimeline(current.record, updated) } : current);
     }
   }, [activeCaseId, timelinePages, tr]);
   useLiveRefresh(refreshLiveData, 5_000, Boolean(activeCase));
@@ -253,10 +275,25 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const refreshRetrievals = useCallback(() => loadRetrievals(requestedRetrievalPage.current), [loadRetrievals]);
   useLiveRefresh(refreshRetrievals, 5_000, canConfirmRetrieval);
 
+  const clearDrafts = useCallback(() => {
+    setLocation("");
+    setSku("");
+    setQuantity("1");
+    setDuplicateLine(null);
+    setLineError("");
+    setShowLineForm(false);
+    setCaseMessage("");
+    setStageConfirm(false);
+    setHistory([]);
+    setHistoryDraftOrder("");
+    setActionNotice("");
+  }, []);
+
   const prepareCase = (number: string, historicalIds: string[], preserveDraft = false) => {
-    if (!preserveDraft) { setLocation(""); setSku(""); setQuantity(1); }
-    setPendingOrder(number);
-    setConfirmedHistoricalCaseIds(historicalIds);
+    if (!preserveDraft) clearDrafts();
+    setOrderNumber("");
+    syncCaseUrl(null);
+    setSelection({ kind: "new", orderNumber: number, historicalIds });
     setHistory([]);
     setHistoryDraftOrder("");
     setShowLineForm(true);
@@ -271,18 +308,23 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       const body = await readBody(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
       setTimelinePages((current) => ({ ...current, [id]: timelinePage }));
-      setActiveCase(withReplenishmentFolded(body.case));
-      setCaseMessage("");
+      const record = withReplenishmentFolded(body.case);
+      syncCaseUrl(id);
+      setSelection(current => ({
+        kind: "existing",
+        record: mergeTimeline(current?.kind === "existing" ? current.record : null, record),
+      }));
+      if (id !== activeCaseId) {
+        clearDrafts();
+        setOrderNumber("");
+      }
       await loadOpenCaseTabs();
-      setHistory([]);
-      setShowLineForm(false);
-      setStageConfirm(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("caseLoadError"));
+      setError(cause instanceof TypeError ? tr("connectionFailed") : tr("caseLoadError"));
     } finally {
       setBusy(false);
     }
-  }, [loadOpenCaseTabs, tr]);
+  }, [activeCaseId, clearDrafts, loadOpenCaseTabs, tr]);
   const focusConsumedRef = useRef(0);
   const [focusOverlayNonce, setFocusOverlayNonce] = useState(0);
   const focusedLineRef = useRef<HTMLElement | null>(null);
@@ -303,9 +345,9 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     try {
       const response = await fetch(`/api/cases/${activeCase.id}/stage`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmedPhysicalPlacement: true }) });
       if (!response.ok) throw new Error(tr("checkActionFailed"));
-      await openCase(activeCase.id);
+      await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1);
       setActionNotice(tr("stagingSuccess"));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("checkActionFailed")); }
+    } catch (cause) { setError(cause instanceof TypeError ? tr("submissionUnconfirmed") : tr("checkActionFailed")); }
     finally { setBusy(false); setStageConfirm(false); }
   };
 
@@ -323,8 +365,8 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       });
       setActionNotice(tr(result === "RETRIEVED" ? "event_RETRIEVAL_CONFIRMED" : "event_RETRIEVAL_FAILED"));
       await Promise.allSettled([refreshRetrievals(), activeCaseId === caseId ? refreshLiveData() : Promise.resolve()]);
-    } catch {
-      setError(tr("caseActionFailed"));
+    } catch (cause) {
+      setError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "caseActionFailed"));
       await refreshRetrievals().catch(() => {});
     }
     finally { setBusy(false); }
@@ -336,10 +378,10 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     try {
       const response = await fetch(`/api/cases/${activeCase.id}/close`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!response.ok) throw new Error(tr("caseActionFailed"));
-      await openCase(activeCase.id);
+      await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1);
       await loadOpenCaseTabs();
       setActionNotice(tr("caseClosedNotice"));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("caseActionFailed")); }
+    } catch (cause) { setError(cause instanceof TypeError ? tr("submissionUnconfirmed") : tr("caseActionFailed")); }
     finally { setBusy(false); }
   };
 
@@ -357,12 +399,13 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       setCaseMessage("");
       await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1);
       setActionNotice(tr("caseMessageSent"));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("caseActionFailed")); }
+    } catch (cause) { setError(cause instanceof TypeError ? tr("submissionUnconfirmed") : tr("caseActionFailed")); }
     finally { setBusy(false); }
   };
 
   const submitOrder = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setLookupFailed(false);
     const normalized = orderNumber.trim();
     if (!/^\d+$/.test(normalized)) {
       setError(tr("orderDigitsOnly"));
@@ -384,23 +427,26 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
         return;
       }
       if (!response.ok) throw new Error(tr("caseLookupError"));
+      syncCaseUrl(body.kind === "OPEN" && body.case ? body.case.id : null);
       if (body.kind === "OPEN" && body.case) {
-        setActiveCase(withReplenishmentFolded(body.case));
-        setPendingOrder("");
+        const record = withReplenishmentFolded(body.case);
+        setTimelinePages(current => ({ ...current, [record.id]: 1 }));
+        setSelection({ kind: "existing", record });
+        clearDrafts();
         setOrderNumber("");
-        setShowLineForm(false);
-        setDuplicateLine(null);
-        setLocation(""); setSku(""); setQuantity(1);
         setActionNotice(tr("existingOpenCaseFound", { orderNumber: body.case.orderNumber }));
         await loadOpenCaseTabs();
       } else if (body.kind === "HISTORY") {
+        clearDrafts();
+        setSelection(null);
         setNormalizedOrder(body.normalizedOrderNumber || normalized);
         setHistory(body.history || []);
       } else {
         prepareCase(body.normalizedOrderNumber || normalized, []);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("caseLookupError"));
+      setLookupFailed(true);
+      setError(cause instanceof TypeError ? tr("connectionFailed") : tr("caseLookupError"));
     } finally {
       setBusy(false);
     }
@@ -413,14 +459,13 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     });
     const body = await readBody(response);
     if (body.code === "OPEN_CASE_NOT_ACCESSIBLE") {
-      setPendingOrder("");
-      setShowLineForm(false);
+      setSelection(null);
+      clearDrafts();
       setError(tr("orderAlreadyReportedRestricted", { orderNumber: pendingOrder }));
       return;
     }
     if (response.status === 409 && body.code === "OPEN_CASE_EXISTS" && body.case) {
-      setActiveCase(withReplenishmentFolded(body.case));
-      setPendingOrder("");
+      setSelection({ kind: "existing", record: withReplenishmentFolded(body.case) });
       setOrderNumber("");
       setHistory([]);
       setShowLineForm(true);
@@ -432,33 +477,34 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       setNormalizedOrder(pendingOrder);
       setHistory(body.history || []);
       setHistoryDraftOrder(pendingOrder);
-      setPendingOrder("");
+      setSelection(null);
       return;
     }
     if (!response.ok || !body.case) throw new Error(tr("caseCreateError"));
-    setActiveCase(body.case);
+    setSelection({ kind: "existing", record: body.case });
     setErrorLogPrompt({ caseId: body.case.id, orderNumber: body.case.orderNumber, items: [{ location: location.trim().toUpperCase(), sku: sku.trim().toUpperCase() }] });
     await loadOpenCaseTabs();
-    setPendingOrder("");
     setOrderNumber("");
     setHistory([]);
     setHistoryDraftOrder("");
     setLocation("");
     setSku("");
-    setQuantity(1);
+    setQuantity("1");
     setShowLineForm(false);
   };
 
   const addLine = async (confirmDuplicate: boolean) => {
-    if ((!activeCase && !pendingOrder) || !location.trim() || !sku.trim() || !Number.isInteger(quantity) || quantity < 1) {
-      setError(tr("lineFieldsRequired"));
+    if (busy) return;
+    setLineError("");
+    if ((!activeCase && !pendingOrder) || !location.trim() || !sku.trim() || !Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000) {
+      setLineError(tr("lineFieldsRequired"));
       return;
     }
     setBusy(true);
     setError("");
     setActionNotice("");
     try {
-      if (pendingOrder) { await createCase(); return; }
+      if (selection?.kind === "new") { await createCase(); return; }
       if (!activeCase) return;
       const response = await fetch(`/api/cases/${encodeURIComponent(activeCase.id)}/lines`, {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
@@ -474,11 +520,11 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
       setDuplicateLine(null);
       setLocation("");
       setSku("");
-      setQuantity(1);
+      setQuantity("1");
       setShowLineForm(false);
-      await openCase(activeCase.id);
+      await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr(pendingOrder ? "caseCreateError" : "lineCreateError"));
+      setLineError(cause instanceof TypeError ? tr("submissionUnconfirmed") : tr(pendingOrder ? "caseCreateError" : "lineCreateError"));
     } finally {
       setBusy(false);
     }
@@ -486,18 +532,10 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
 
   const closeDetail = () => {
     const wasFocused = focusOverlay && activeCase !== null;
-    setActiveCase(null);
-    setPendingOrder("");
-    setConfirmedHistoricalCaseIds([]);
-    setHistory([]);
-    setHistoryDraftOrder("");
-    setShowLineForm(false);
-    setDuplicateLine(null);
-    setLocation("");
-    setSku("");
-    setQuantity(1);
+    setSelection(null);
+    setOrderNumber("");
+    clearDrafts();
     setError("");
-    setActionNotice("");
     setFocusOverlayNonce(0);
     if (wasFocused) onFocusedClose?.();
   };
@@ -506,25 +544,44 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     ? { id: "", orderNumber: pendingOrder, phase: "PICKING", physicalState: "WITH_PICKER", createdAt: "", lines: [] }
     : null);
 
+  const panel = useRef<HTMLElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // A disconnected feed can expand above the form as the retry controls appear.
+    if (lineError || duplicateLine) form.current?.scrollIntoView({ block: "end" });
+  }, [lineError, duplicateLine]);
+  const orderKey = displayCase?.orderNumber;
+  const advanceToSku = () => form.current?.querySelector<HTMLInputElement>('[name="sku"]')?.focus();
+  useEffect(() => {
+    if (!orderKey) return;
+    if (showLineForm && form.current) {
+      form.current.scrollIntoView({ block: "start" });
+      form.current.querySelector<HTMLInputElement>('[name="location"]')?.focus({ preventScroll: true });
+    } else if (activeCaseId && !focusedLineRef.current) {
+      panel.current?.scrollIntoView({ block: "start" });
+    }
+  }, [orderKey, activeCaseId, showLineForm]);
+  const noPickups = retrievalPage?.total === 0 && !retrievalLoadFailed;
+
   return (
     <div className="picker-workflow">
       <ErrorLogReminderStrip tr={tr} />
       <ErrorLogPrompt tr={tr} entry={errorLogPrompt} onDone={() => setErrorLogPrompt(null)} />
-      {error && <p className="case-alert" role="alert">{error}</p>}
+      {error && <p ref={errorAlert} className="case-alert" role="alert">{error}</p>}
       {actionNotice && <p className="check-notice" role="status">{actionNotice}</p>}
       {canReportShortPick && <section className="order-lookup-panel" aria-labelledby="report-short-pick-title">
         <div className="content-heading picker-heading"><div><p className="case-eyebrow">{tr("pickerWorkspace")}</p><h1 id="report-short-pick-title">{tr("reportShortPick")}</h1><p>{tr("reportShortPickDescription")}</p></div></div>
         <form className="order-lookup-form" onSubmit={submitOrder}>
-          <label className="form-field"><span>{tr("orderNumber")}</span><ScanInput type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={orderNumber} onChange={setOrderNumber} placeholder={tr("orderNumberPlaceholder")} required tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
-          <button className="primary-button" type="submit" disabled={busy}>{busy ? tr("checkingOrder") : tr("findOrder")}</button>
+          <label className="form-field"><span>{tr("orderNumber")}</span><ScanInput disabled={busy} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={orderNumber} onChange={value => { setOrderNumber(value); setLookupFailed(false); }} placeholder={tr("orderNumberPlaceholder")} required tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? tr("checkingOrder") : lookupFailed ? tr("tryAgain") : tr("findOrder")}</button>
         </form>
         {history.length > 0 && <section className="history-warning" aria-labelledby="history-warning-title">
           <p className="warning-eyebrow">{tr("orderSeenBefore")}</p><h2 id="history-warning-title">{normalizedOrder}</h2><p>{tr("historicalCaseDescription")}</p>
           <ul>{history.map((item) => <li key={item.id}><time dateTime={item.createdAt}>{formatDate(item.createdAt, locale)}</time><span>{tr("casePhase", { phase: phaseLabel(item.phase, tr) })}</span></li>)}</ul>
-          <div className="warning-actions"><button type="button" className="secondary-button" onClick={() => { setHistory([]); setHistoryDraftOrder(""); setOrderNumber(""); setLocation(""); setSku(""); setQuantity(1); }} disabled={busy}>{tr("cancel")}</button><button type="button" className="primary-button" onClick={() => prepareCase(normalizedOrder, history.map((item) => item.id), historyDraftOrder === normalizedOrder)} disabled={busy}>{tr("createNewCase")}</button></div>
+          <div className="warning-actions"><button type="button" className="secondary-button" onClick={() => { setHistory([]); setHistoryDraftOrder(""); setOrderNumber(""); setLocation(""); setSku(""); setQuantity("1"); }} disabled={busy}>{tr("cancel")}</button><button type="button" className="primary-button" onClick={() => prepareCase(normalizedOrder, history.map((item) => item.id), historyDraftOrder === normalizedOrder)} disabled={busy}>{tr("createNewCase")}</button></div>
         </section>}
       </section>}
-      {canConfirmRetrieval && <section className="check-section" aria-labelledby="my-retrievals-title">
+      {canConfirmRetrieval && (noPickups ? <p className="empty-pickups">{tr("emptyRetrievals")}</p> : <section className="check-section" aria-labelledby="my-retrievals-title">
         <h2 id="my-retrievals-title">{tr("myRetrievals")}</h2>
         {retrievalLoadFailed && <p className="case-alert" role="alert">{tr("retrievalsLoadFailed")}</p>}
         {retrievalPage ? <>
@@ -534,32 +591,35 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                 onOpenCase={() => void openCase(item.caseId)}
                 onRetrieve={(result) => void confirmLineRetrieval(item.caseId, item.lineId, result)} />
             ))}
-          </div> : <p className={retrievalPage.total === 0 && !retrievalLoadFailed ? "check-empty retrieval-empty-confirmed" : "check-empty"}>{tr("noRetrievals")}</p>}
+          </div> : null}
           <PaginationControls tr={tr} meta={retrievalPage} loading={busy} onPage={(page) => {
             void loadRetrievals(page).catch(() => {});
           }} />
         </> : !retrievalLoadFailed && <p>{tr("loading")}</p>}
-      </section>}
+      </section>)}
       {canViewOwnCases && <section className="picker-open-cases" aria-labelledby="my-open-cases-title">
         <div className="invite-list-heading"><h2 id="my-open-cases-title">{tr("myOpenCases")}</h2><button className="refresh-cases-button" type="button" onClick={() => void loadOpenCaseTabs()} disabled={openCasesLoading}>{tr("refresh")}</button></div>
+        {tabsFailed && <p className="case-alert" role="alert">{tr("connectionFailed")}</p>}
         {openCasesLoading ? <p className="case-list-empty" aria-live="polite">{tr("loadingCases")}</p> : openCaseTabs.length ? <div className="case-order-tabs" role="group" aria-label={tr("myOpenCases")}>
           {openCaseTabs.map((item) => <button key={item.id} type="button" aria-current={item.id === activeCase?.id ? "page" : undefined} className={`case-order-tab${item.id === activeCase?.id ? " case-order-tab-active" : ""}`} onClick={() => item.id !== activeCase?.id && void openCase(item.id)} disabled={busy}>{item.orderNumber}</button>)}
-        </div> : <p className="case-list-empty">{tr("noActiveCases")}</p>}
+        </div> : !tabsFailed && <p className="case-list-empty">{tr("noActiveCases")}</p>}
       </section>}
       {displayCase ? (
         <CaseDetailView
+          panelRef={panel}
+          key={displayCase.id || displayCase.orderNumber}
           className={`case-detail${focusOverlay ? " case-notification-overlay" : ""}`}
           titleId="case-detail-title"
           tr={tr}
           orderNumber={displayCase.orderNumber}
           errorLog={displayCase.id ? { caseId: displayCase.id, items: displayCase.lines.map((line) => ({ location: line.location, sku: line.sku })) } : undefined}
           phaseLabel={tr("casePhase", { phase: phaseLabel(displayCase.phase, tr) })}
-          summary={<>
+          summary={displayCase.id && <>
             <p className="case-physical-state">{tr("physicalState", { state: physicalStateLabel(displayCase.physicalState, tr) })}</p>
             {displayCase.id ? <CaseSummaryCard tr={tr} responsibleName={displayCase.responsibleName} responsibleIdentifier={displayCase.responsibleIdentifier} source={displayCase.source} missingCount={displayCase.missingCount} elapsedTime={formatCaseElapsedTime(displayCase.createdAt, displayCase.resolvedAt ?? null, displayCase.workingHours)} /> : null}
           </>}
           linesClassName="check-detail-lines"
-          lines={displayCase.lines.length === 0 ? <p className="case-empty-lines">{tr("noItemsYet")}</p> : displayCase.lines.map((line) => {
+          lines={displayCase.lines.length === 0 && !showLineForm ? <p className="case-empty-lines">{tr("noItemsYet")}</p> : displayCase.lines.map((line) => {
               const canRetrieveLine = canConfirmRetrieval && line.retrievalResponsibleUserId === userId
                 && hasPendingRetrievalObligation(line);
               const canReportLocationLine = canReportLocation && activeCase && activeCase.phase !== "CLOSED" && !["RESOLVED", "CANCELLED"].includes(line.state);
@@ -570,7 +630,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                 line={line}
                 projections={new Map()}
                 showRetrievalNotRequired={false}
-                retrievalPrompt={canRetrieveLine ? <p className="picker-retrieval-prompt" role="status">{tr("pickerRetrievalPrompt" as MessageKey, { location: line.discoveredLocation || line.location })}</p> : null}
+                deliveryLocation={displayCase.physicalLocation || displayCase.stagingLocation}
                 actions={{
                   canRecordReplenishment,
                   canRetrieve: canRetrieveLine,
@@ -578,22 +638,29 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                   busyId: busy ? activeCase?.id ?? "busy" : "",
                   onSaved: async () => { if (activeCase) await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); },
                   onRetrieve: (lineId, result) => void confirmLineRetrieval(displayCase.id, lineId, result),
-                  reportForm: (lineId) => canReportLocationLine && activeCase ? <LocationReportForm tr={tr} caseId={activeCase.id} lineId={lineId} onReported={async () => { await openCase(activeCase.id); setActionNotice(tr("reportLocationSaved" as MessageKey)); }} /> : null,
+                  reportForm: (lineId) => canReportLocationLine && activeCase ? <LocationReportForm tr={tr} caseId={activeCase.id} lineId={lineId} onReported={async () => { await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); setActionNotice(tr("reportLocationSaved" as MessageKey)); }} /> : null,
                 }}
               /></span>;
             })}
           afterLines={canReportShortPick && displayCase.phase === "PICKING" && (!displayCase.id || displayCase.pickingUserId === userId) && (!showLineForm ? <button className="primary-button add-line-button" type="button" onClick={() => { setShowLineForm(true); setDuplicateLine(null); }}>{tr("addMissingItem")}</button> : (
-            <form className="add-line-panel" onSubmit={(event) => { event.preventDefault(); void addLine(false); }}>
-              <div className="add-line-heading"><h3>{tr("addMissingItem")}</h3><button className="text-button" type="button" onClick={() => { if (pendingOrder) closeDetail(); else { setShowLineForm(false); setDuplicateLine(null); } }}>{tr("cancel")}</button></div>
-              <label className="form-field"><span>{tr("location")}</span><ScanInput autoComplete="off" autoCapitalize="characters" value={location} onChange={(value) => { setLocation(value); setDuplicateLine(null); }} onScannedExtra={() => setDuplicateLine(null)} required tr={tr} scanKind="location" fieldLabel={tr("location")} /></label>
-              <label className="form-field"><span>{tr("sku")}</span><ScanInput autoComplete="off" autoCapitalize="characters" value={sku} onChange={(value) => { setSku(value); setDuplicateLine(null); }} onScannedExtra={() => setDuplicateLine(null)} required tr={tr} scanKind="sku" fieldLabel={tr("sku")} /></label>
+            <form ref={form} className="add-line-panel" onSubmit={(event) => { event.preventDefault(); void addLine(false); }}>
+              <div className="add-line-heading"><h3>{tr("addMissingItem")}</h3><button className="text-button" type="button" disabled={busy} onClick={() => { if (pendingOrder) closeDetail(); else { setShowLineForm(false); setLineError(""); setDuplicateLine(null); setLocation(""); setSku(""); setQuantity("1"); } }}>{tr("cancel")}</button></div>
+              <label className="form-field"><span>{tr("location")}</span><ScanInput disabled={busy} autoComplete="off" autoCapitalize="characters" name="location" value={location} onChange={(value) => { setLocation(value); setDuplicateLine(null); }} onScannedExtra={advanceToSku}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && event.currentTarget.value.trim()) {
+                    event.preventDefault();
+                    advanceToSku();
+                  }
+                }} required tr={tr} scanKind="location" fieldLabel={tr("location")} /></label>
+              <label className="form-field"><span>{tr("sku")}</span><ScanInput disabled={busy} autoComplete="off" autoCapitalize="characters" name="sku" value={sku} onChange={(value) => { setSku(value); setDuplicateLine(null); }} onScannedExtra={() => setDuplicateLine(null)} required tr={tr} scanKind="sku" fieldLabel={tr("sku")} /></label>
               <div className="quantity-field"><span>{tr("missingQuantity")}</span><div className="quantity-control">
-                <button type="button" aria-label={tr("decreaseQuantity")} onClick={() => { setQuantity((value) => Math.max(1, value - 1)); setDuplicateLine(null); }} disabled={quantity <= 1}>−</button>
-                <input type="number" inputMode="numeric" min={1} step={1} value={quantity} onChange={(event) => { setQuantity(Math.max(1, Number(event.target.value) || 1)); setDuplicateLine(null); }} aria-label={tr("missingQuantity")} />
-                <button type="button" aria-label={tr("increaseQuantity")} onClick={() => { setQuantity((value) => value + 1); setDuplicateLine(null); }}>+</button>
+                <button type="button" aria-label={tr("decreaseQuantity")} onClick={() => { setQuantity(String(Math.max(1, quantity - 1))); setDuplicateLine(null); }} disabled={busy || quantity <= 1}>−</button>
+                <input type="number" inputMode="numeric" min={1} max={1000000} step={1} required disabled={busy} value={quantityText} onChange={(event) => { setQuantity(event.target.value); setDuplicateLine(null); }} aria-label={tr("missingQuantity")} />
+                <button type="button" aria-label={tr("increaseQuantity")} disabled={busy || quantity >= 1_000_000} onClick={() => { setQuantity(String(Math.max(1, quantity + 1))); setDuplicateLine(null); }}>+</button>
               </div></div>
+              {lineError && <p className="case-alert" role="alert">{lineError}</p>}
               {duplicateLine && <div className="duplicate-warning" role="alert"><strong>{tr("duplicateLineTitle")}</strong><p>{tr("duplicateLineDescription")}</p><div className="duplicate-line-match">{duplicateLine.location} · {duplicateLine.sku}<span>{tr("missingQuantityValue", { quantity: String(duplicateLine.quantity) })}</span></div><div className="warning-actions"><button type="button" className="secondary-button" onClick={() => setDuplicateLine(null)}>{tr("cancel")}</button>{canOverrideDuplicateLine && <button type="button" className="primary-button" onClick={() => void addLine(true)} disabled={busy}>{tr("confirmDuplicateLine")}</button>}</div>{!canOverrideDuplicateLine && <p className="duplicate-override-note">{tr("duplicateLineCannotOverride")}</p>}</div>}
-              {!duplicateLine && <button className="primary-button" type="submit" disabled={busy}>{busy ? tr("savingLine") : tr("saveMissingItem")}</button>}
+              {!duplicateLine && <button className="primary-button" type="submit" disabled={busy}>{busy ? tr("savingLine") : lineError ? tr("tryAgain") : tr("saveForOrder", { order: displayCase.orderNumber })}</button>}
             </form>
           ))}
           events={displayCase.events ?? []}
@@ -602,11 +669,11 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
           showTimeline={Boolean(displayCase.id && (displayCase.events?.length || (canViewMessages && activeCase?.messages?.length) || (canAddMessages && activeCase && activeCase.phase !== "CLOSED")))}
           timelinePagination={activeCase && activeCase.eventsPagination && activeCase.eventsPagination.totalPages > 1 ? <PaginationControls tr={tr} variant="more" meta={activeCase.eventsPagination} loading={busy} onPage={(next) => void openCase(activeCase.id, next)} /> : null}
           messageComposer={activeCase && canAddMessages && activeCase.phase !== "CLOSED" ? <form className="case-message-form" onSubmit={submitCaseMessage}>
-              <label className="form-field"><span>{tr("caseMessageLabel")}</span><textarea value={caseMessage} onChange={(event) => setCaseMessage(event.target.value)} placeholder={tr("caseMessagePlaceholder")} maxLength={2000} rows={3} required /></label>
+              <label className="form-field"><span>{tr("caseMessageLabel")}</span><textarea disabled={busy} value={caseMessage} onChange={(event) => setCaseMessage(event.target.value)} placeholder={tr("caseMessagePlaceholder")} maxLength={2000} rows={3} required /></label>
               <button className="primary-button" type="submit" disabled={busy || !caseMessage.trim()}>{tr("sendCaseMessage")}</button>
             </form> : null}
           afterTimeline={<>
-            {activeCase && canStage && activeCase.phase === "PICKING" && <div className="case-stage-panel">{stageConfirm ? <><p>{activeCase.stagingLocation ? tr("confirmStagedPlacement", { location: activeCase.stagingLocation }) : tr("stagingConfirm")}</p><div className="case-stage-actions"><button className="secondary-button" type="button" onClick={() => setStageConfirm(false)} disabled={busy}>{tr("cancel")}</button><button className="primary-button" type="button" onClick={() => void stageOrder()} disabled={busy}>{tr("stagingConfirmButton")}</button></div></> : <button className="secondary-button" type="button" onClick={() => setStageConfirm(true)} disabled={busy}>{tr("stagingAction")}</button>}</div>}
+            {activeCase && canStage && (activeCase.pickingUserId === userId || activeCase.currentCaseResponsibleUserId === userId) && activeCase.phase === "PICKING" && <div className="case-stage-panel">{stageConfirm ? <><p>{activeCase.stagingLocation ? tr("confirmStagedPlacement", { location: activeCase.stagingLocation }) : tr("stagingConfirm")}</p><div className="case-stage-actions"><button className="secondary-button" type="button" onClick={() => setStageConfirm(false)} disabled={busy}>{tr("cancel")}</button><button className="primary-button" type="button" onClick={() => void stageOrder()} disabled={busy}>{tr("stagingConfirmButton")}</button></div></> : <button className="secondary-button" type="button" onClick={() => setStageConfirm(true)} disabled={busy}>{tr("stagingAction")}</button>}</div>}
             {activeCase && canClose && activeCase.phase !== "CLOSED" && activeCase.lines.length > 0 && activeCase.lines.every((line) => ["RESOLVED", "CANCELLED"].includes(line.state)) && <button className="secondary-button case-close-button" type="button" disabled={busy} onClick={() => void closeResolvedCase()}>{tr("closeCase")}</button>}
           </>}
         />

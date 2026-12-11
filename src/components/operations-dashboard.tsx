@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkers } from "./use-workers";
+import { mergeTimeline } from "./case-navigation";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { MessageKey } from "@/i18n/messages";
 import { LiveRefreshStatus } from "@/components/live-refresh-status";
@@ -44,6 +47,8 @@ type CaseLine = {
 type CaseEvent = { id: string; eventType: string; createdAt: string; actorName?: string | null; payload?: Record<string, unknown>; completionCode?: string | null; discoveredLocation?: string | null; originalLocation?: string | null; taskId?: string | null };
 type CaseMessage = { id: string; message: string; createdAt: string; authorName: string; shortPickLineId?: string | null };
 type CaseSummary = {
+  checkerNames?: string[];
+  retrieverNames?: string[];
   id: string;
   orderNumber: string;
   phase: string;
@@ -81,7 +86,6 @@ type ClosedCaseSummary = {
   responsibleName: string | null;
 };
 type ClosedPageMeta = { total: number; page: number; pageSize: number; totalPages: number };
-type Worker = { id: string; displayName: string; role: string; status: string };
 type DashboardResponse = { metrics?: Metrics; attentionThresholdMinutes?: number; thresholds?: { warning?: number; attention?: number; critical?: number }; cases?: CaseSummary[]; recentClosedCases?: ClosedCaseSummary[]; closedPagination?: ClosedPageMeta };
 type HistoricalCase = { id: string; createdAt: string; phase: string };
 type CaseResponse = { case?: CaseSummary; history?: HistoricalCase[]; code?: string; users?: Worker[] };
@@ -205,9 +209,10 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [recentClosedCases, setRecentClosedCases] = useState<ClosedCaseSummary[]>([]);
   const [closedPageMeta, setClosedPageMeta] = useState<ClosedPageMeta>({ total: 0, page: 1, pageSize: 20, totalPages: 1 });
   const [timelinePages, setTimelinePages] = useState<Record<string, number>>({});
-  const [workers, setWorkers] = useState<Worker[]>([]);
+  const { workers, failed: workersFailed } = useWorkers("cases", canCreateManual || canReopen);
   const [selected, setSelected] = useState<CaseSummary | null>(null);
   const [filterPhase, setFilterPhase] = useState<FilterPhase>("ALL");
+  const [action, setAction] = useState("ALL");
   const [sortOrder, setSortOrder] = useState<SortOrder>("OLDEST");
   const [loadedFilters, setLoadedFilters] = useState("");
   const [dashboardError, setDashboardError] = useState("");
@@ -228,6 +233,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [checkedManualOrder, setCheckedManualOrder] = useState("");
   const [manualLocation, setManualLocation] = useState("");
   const [manualSku, setManualSku] = useState("");
+  const [manualRetry, setManualRetry] = useState(false);
   const [manualQuantity, setManualQuantity] = useState("1");
   const [manualPicker, setManualPicker] = useState("");
   const [manualPhase, setManualPhase] = useState<"PICKING" | "STAGED">("STAGED");
@@ -245,7 +251,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
   const [clockNow, setClockNow] = useState<number | null>(null);
   const closedPageRef = useRef(1);
   const pageRef = useRef(1);
-  const filters = new URLSearchParams({ q: query.trim(), phase: filterPhase, sort: sortOrder }).toString();
+  const filters = new URLSearchParams({ q: query.trim(), phase: filterPhase, action, sort: sortOrder }).toString();
   const fetchDashboard = useCallback(async (nextPage = 1, targetClosedPage = closedPageRef.current, background = false) => {
     if (background && dashboardRequest.current) return true;
     dashboardRequest.current?.abort();
@@ -277,7 +283,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       return true;
     } catch (cause) {
       if (request.signal.aborted) return true;
-      setDashboardError(cause instanceof Error ? cause.message : tr("operationsLoadFailed"));
+      setDashboardError(tr(cause instanceof TypeError ? "connectionFailed" : "operationsLoadFailed"));
       return false;
     } finally {
       if (dashboardRequest.current === request) {
@@ -301,20 +307,10 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       const response = await fetch(`/api/cases/${encodeURIComponent(selectedCaseId)}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok || !body.case) throw new Error("refresh failed");
-      setSelected((current) => current?.id === selectedCaseId ? body.case ?? current : current);
+      setSelected(current => current?.id === selectedCaseId && body.case && (current.eventsPagination?.page ?? 1) === timelinePage ? mergeTimeline(current, body.case) : current);
     }
   }, [fetchDashboard, filters, selectedCaseId, timelinePages]);
   const liveState = useLiveRefresh(refreshLiveData);
-
-  const fetchWorkers = useCallback(async () => {
-    try {
-      const response = await fetch("/api/admin/users?page=1&pageSize=100", { cache: "no-store" });
-      const body = await readBody<CaseResponse>(response);
-      if (response.ok) setWorkers((body.users || []).filter((worker) => worker.status === "ACTIVE"));
-    } catch {
-      // Optional picker selection remains available through the free-text reason and order details.
-    }
-  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setClockNow(Date.now()), 0);
@@ -324,12 +320,6 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     return () => { window.clearTimeout(timer); window.clearInterval(clockTimer); };
   }, []);
 
-  useEffect(() => {
-    if (!canCreateManual && !canReopen) return;
-    const timer = window.setTimeout(() => { void fetchWorkers(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [canCreateManual, canReopen, fetchWorkers]);
-
   const workingMinutesById: Record<string, number> = useMemo(() => {
     if (clockNow === null) return {};
     return Object.fromEntries(cases.map((item) => [item.id, item.elapsedWorkingMinutes ?? elapsedWorkingMinutes(item.createdAt, item.resolvedAt ?? clockNow, item.workingHours, clockNow)]));
@@ -337,7 +327,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
 
   const selectCase = useCallback((record: CaseSummary, timelinePage = 1) => {
     setTimelinePages((current) => ({ ...current, [record.id]: timelinePage }));
-    setSelected(record);
+    setSelected(current => mergeTimeline(current, record));
     setReopenPhase(record.physicalState === "SHORT_PICK_HOLD" ? "STAGED" : "PICKING");
     setReopenLineIds([]);
     setReopenPlacementConfirmed(false);
@@ -354,13 +344,17 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       const response = await fetch(`/api/cases/${caseId}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
       const body = await readBody<CaseResponse>(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
-      selectCase(body.case, timelinePage);
+      if (caseId === selectedCaseId && timelinePage > (timelinePages[caseId] ?? 1)) {
+        const record = body.case;
+        setTimelinePages(current => ({ ...current, [caseId]: timelinePage }));
+        setSelected(current => current?.id === caseId ? mergeTimeline(current, record) : current);
+      } else selectCase(body.case, timelinePage);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("caseLoadError"));
+      setError(tr(cause instanceof TypeError ? "connectionFailed" : "caseLoadError"));
     } finally {
       setBusy(false);
     }
-  }, [selectCase, tr]);
+  }, [selectCase, selectedCaseId, timelinePages, tr]);
   const focusConsumedRef = useRef(0);
   const [focusOverlayNonce, setFocusOverlayNonce] = useState(0);
   const focusedLineRef = useRef<HTMLElement | null>(null);
@@ -384,6 +378,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
 
   const closeManualPanel = () => {
     setShowManual(false);
+    setManualRetry(false);
     setCheckedManualOrder("");
     setHistoricalCases([]);
     setConfirmHistory(false);
@@ -401,6 +396,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     setBusy(true);
     setError("");
     setNotice("");
+    setManualRetry(false);
     const orderNumber = manualOrder.trim();
     try {
       if (!manualOrderChecked) {
@@ -453,7 +449,9 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       await fetchDashboard();
       if (body.case?.id) await loadCase(body.case.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr(manualOrderChecked ? "manualCaseCreateFailed" : "caseLookupError"));
+      setManualRetry(true);
+      setError(cause instanceof TypeError ? tr(manualOrderChecked ? "submissionUnconfirmed" : "connectionFailed")
+        : tr(manualOrderChecked ? "manualCaseCreateFailed" : "caseLookupError"));
     } finally {
       setBusy(false);
     }
@@ -465,13 +463,16 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
     try {
       const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await readBody<CaseResponse>(response);
-      if (!response.ok) throw new Error(body.code === "CASE_HAS_OPEN_LINES" || body.code === "CASE_NOT_CLOSABLE" ? tr("caseCloseNeedsResolution") : tr("caseActionFailed"));
+      if (!response.ok) {
+        setError(tr(body.code === "CASE_HAS_OPEN_LINES" || body.code === "CASE_NOT_CLOSABLE" ? "caseCloseNeedsResolution" : "caseActionFailed"));
+        return false;
+      }
       setNotice(tr(successKey));
       await reloadDashboardCurrentPage();
       await loadCase(selected.id, timelinePages[selected.id] ?? 1);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("caseActionFailed"));
+      setError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "caseActionFailed"));
       return false;
     } finally {
       setBusy(false);
@@ -500,7 +501,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       await reloadDashboardCurrentPage();
       await loadCase(selected.id, timelinePages[selected.id] ?? 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("orderStatusUpdateFailed"));
+      setError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "orderStatusUpdateFailed"));
     } finally {
       setBusy(false);
     }
@@ -517,15 +518,16 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       <div><p className={styles.eyebrow}>{tr("operationsEyebrow")}</p><h1>{tr("operationsDashboard")}</h1><p>{tr("operationsDescription")}</p></div>
       <div className={styles.headingActions}><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className={styles.refresh} onClick={() => void refreshSelected()} disabled={loading || busy}>{tr("refresh")}</button>{canCreateManual && <button type="button" className={styles.primary} disabled={busy} onClick={() => { if (showManual) closeManualPanel(); else setShowManual(true); setError(""); setNotice(""); }}>{showManual ? tr("cancel") : tr("createManualCase")}</button>}</div>
     </header>
-    {dashboardError && <p className={styles.alert} role="alert">{dashboardError}</p>}{error && !selected && <p className={styles.alert} role="alert">{error}</p>}{notice && !selected && <p className={styles.notice} role="status">{notice}</p>}
+    {dashboardError && <p className={styles.alert} role="alert">{dashboardError}</p>}{error && !selected && !showManual && <p className={styles.alert} role="alert">{error}</p>}{notice && !selected && <p className={styles.notice} role="status">{notice}</p>}
     <section className={styles.metrics} aria-label={tr("operationsMetrics")}>
       {renderMetric("metricOpenCases", metrics.openCases, "toneBlue")}{renderMetric("metricOpenShortPicks", metrics.openShortPicks, "toneMint")}{renderMetric("metricChecking", metrics.checking, "toneAmber")}{renderMetric("metricStaged", metrics.staged, "toneLavender")}{renderMetric("metricOverThreshold", metrics.overThreshold, "toneRose")}{renderMetric("metricResolvedToday", metrics.resolvedToday, "toneGray")}
     </section>
+    {workersFailed && <p className="case-alert" role="alert">{tr("replenishmentDirectoryFailed")}</p>}
     {showManual && canCreateManual && <section className={styles.manualPanel}>
       <div className={styles.sectionTitle}><div><p className={styles.eyebrow}>{tr("manualCaseEyebrow")}</p><h2>{tr("createManualCase")}</h2></div><button className={styles.iconButton} type="button" aria-label={tr("closePanel")} onClick={closeManualPanel} disabled={busy}>×</button></div>
       <p>{tr("manualCaseDescription")}</p>
       <form className={styles.manualForm} onSubmit={submitManual}>
-        <label><span>{tr("orderNumber")}</span><ScanInput inputMode="numeric" pattern="[0-9]*" required disabled={busy} value={manualOrder} onChange={(value) => { setManualOrder(value); setCheckedManualOrder(""); setHistoricalCases([]); setConfirmHistory(false); setNotice(""); }} tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
+        <label><span>{tr("orderNumber")}</span><ScanInput inputMode="numeric" pattern="[0-9]*" required disabled={busy} value={manualOrder} onChange={(value) => { setManualOrder(value); setManualRetry(false); setError(""); setManualLocation(""); setManualSku(""); setManualQuantity("1"); setManualPicker(""); setManualReason(""); setManualPhase("STAGED"); setCheckedManualOrder(""); setHistoricalCases([]); setConfirmHistory(false); setNotice(""); }} tr={tr} scanKind="order" fieldLabel={tr("orderNumber")} /></label>
         {manualOrderChecked && <>
           <label><span>{tr("location")}</span><ScanInput required autoCapitalize="characters" value={manualLocation} onChange={setManualLocation} tr={tr} scanKind="location" fieldLabel={tr("location")} /></label>
           <label><span>{tr("sku")}</span><ScanInput required autoCapitalize="characters" value={manualSku} onChange={setManualSku} tr={tr} scanKind="sku" fieldLabel={tr("sku")} /></label>
@@ -535,7 +537,8 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           <label className={styles.wide}><span>{tr("manualReasonOptional")}</span><textarea rows={2} maxLength={500} value={manualReason} onChange={(event) => setManualReason(event.target.value)} /></label>
           {historicalCases?.length ? <div className={styles.historyConfirm} role="alert"><strong>{tr("manualHistoricalCasesTitle")}</strong><ul>{historicalCases.map((item) => <li key={item.id}>{manualOrder} · {item.phase === "CLOSED" ? tr("caseClosed") : item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")} · {formatDate(item.createdAt, locale)}</li>)}</ul><label className={styles.confirmCheck}><input type="checkbox" checked={confirmHistory} onChange={(event) => setConfirmHistory(event.target.checked)} /><span>{tr("manualHistoryAcknowledged")}</span></label></div> : null}
         </>}
-        <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={closeManualPanel} disabled={busy}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (manualOrderChecked && historicalCases.length > 0 && !confirmHistory)}>{manualOrderChecked ? tr(busy ? "saving" : "saveManualCase") : tr(busy ? "checkingOrder" : "findOrder")}</button></div>
+        {error && <p className={styles.alert} role="alert">{error}</p>}
+        <div className={`${styles.formActions} ${styles.wide}`}><button type="button" className={styles.secondary} onClick={closeManualPanel} disabled={busy}>{tr("cancel")}</button><button type="submit" className={styles.primary} disabled={busy || (manualOrderChecked && historicalCases.length > 0 && !confirmHistory)}>{manualRetry ? tr("tryAgain") : manualOrderChecked ? tr(busy ? "saving" : "saveManualCase") : tr(busy ? "checkingOrder" : "findOrder")}</button></div>
       </form>
     </section>}
     <section className={`${styles.queue} ${styles.openQueue}`}>
@@ -543,6 +546,15 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
       <div className={styles.filters}>
         <label className={styles.search}><span className={styles.srOnly}>{tr("searchCases")}</span><input type="search" maxLength={120} placeholder={tr("searchCasesPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label><span className={styles.srOnly}>{tr("filterByPhase")}</span><select value={filterPhase} onChange={(event) => setFilterPhase(event.target.value as FilterPhase)}><option value="ALL">{tr("allPhases")}</option><option value="PICKING">{tr("phasePicking")}</option><option value="STAGED">{tr("phaseStaged")}</option></select></label>
+        <label><span className={styles.srOnly}>{tr("queueAction")}</span>
+          <select value={action} onChange={event => setAction(event.target.value)}>
+            <option value="ALL">{tr("allActions")}</option>
+            <option value="UNCLAIMED">{tr("unclaimedChecks")}</option>
+            <option value="FAILED">{tr("failedRetrievals")}</option>
+            <option value="UNASSIGNED">{tr("unassignedStaged")}</option>
+            <option value="OVERDUE">{tr("overdueOrders")}</option>
+          </select>
+        </label>
         <label><span className={styles.srOnly}>{tr("sortCases")}</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as SortOrder)}><option value="OLDEST">{tr("oldestFirst")}</option><option value="NEWEST">{tr("newestFirst")}</option><option value="ORDER">{tr("orderNumber")}</option></select></label>
       </div>
       {loading || loadedFilters !== filters ? (dashboardError ? null : <p className={styles.empty} role="status">{tr("loadingCases")}</p>) : cases.length ? <><div className={styles.caseList}>
@@ -555,7 +567,12 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           return <button type="button" className={`${styles.caseCard} ${attentionClass}`} key={item.id} onClick={() => void loadCase(item.id)}>
             <div className={styles.caseTop}><strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong><span className={styles.caseBadges}><span className={styles.caseStatusBadge}><CaseStatusBadge status={aggregateCaseDisplayStatus(item.phase, item.lines, item.lineProjections)} tr={tr} /></span><span className={`${styles.attentionBadge} ${badgeClass}`} aria-label={`${tr("attentionLevelLabel")}: ${attentionLabel(level, tr)}`}>{attentionLabel(level, tr)}</span><span className={`${styles.phase} ${item.phase === "STAGED" ? styles.phaseStaged : ""}`}>{item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span></div>
             <div className={styles.caseData}><span><b>{item.missingCount}</b> {tr("missingItemsLabel")}</span><span>{item.checkingCount} {tr("checkingLabel")}</span><span className={styles.age}>{formatAge(item.createdAt, item, clockNow)}</span></div>
-            <div className={styles.caseFoot}><span>{item.pickerName || tr("unknownPicker")}</span><span>{item.currentIssue ? tr(`issue_${item.currentIssue}` as MessageKey) : tr("caseNoCurrentIssue")}</span><span>{item.responsibleName || "—"}</span></div>
+            <div className={styles.caseFoot}>
+              <span>{tr("pickerByName", { name: item.pickerName || tr("unknownPicker") })}</span>
+              {item.checkerNames?.length ? <span>{tr("checkerByName", { name: item.checkerNames.join(", ") })}</span> : null}
+              {item.retrieverNames?.length ? <span>{tr("retrieverByName", { name: item.retrieverNames.join(", ") })}</span> : null}
+              {item.responsibleName !== item.pickerName || item.phase === "STAGED" ? <span>{tr("ownerByName", { name: item.responsibleName || "—" })}</span> : null}
+            </div>
           </button>;
         })}
       </div><PaginationControls tr={tr} meta={pageMeta} loading={loading} onPage={(next) => void fetchDashboard(next)} /></> : <p className={styles.empty}>{tr("noOpenCases")}</p>}

@@ -79,7 +79,7 @@
   }
 }
 .count { align-items: center; background: var(--green-wash); border-radius: 99px; color: var(--green); display: inline-flex; font-size: 13px; font-weight: 800; justify-content: center; min-width: 35px; padding: 8px 11px; }
-.filters { border-bottom: 1px solid var(--ops-line); display: grid; gap: 10px; grid-template-columns: minmax(190px, 1fr) 190px 190px; padding-bottom: 15px; }
+.filters { border-bottom: 1px solid var(--ops-line); display: grid; gap: 10px; grid-template-columns: minmax(195px, 1fr) minmax(124px, .55fr) minmax(164px, .78fr) minmax(130px, .57fr); padding-bottom: 15px; }
 .filters label { min-width: 0; }
 .caseList { display: grid; gap: 9px; padding-top: 12px; }
 .caseCard { background: var(--christmas-row-background, var(--surface)); border: 1px solid var(--ops-line); border-left: 4px solid var(--green); border-radius: 12px; color: inherit; cursor: pointer; display: grid; gap: 10px; padding: 13px 15px; text-align: left; transition: border-color .16s, box-shadow .16s, transform .16s; width: 100%; }
@@ -135,7 +135,7 @@
   .headingActions { width: 100%; }
   .headingActions > * { flex: 1; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filters { grid-template-columns: minmax(0, 1fr) minmax(140px, .65fr) minmax(140px, .65fr); }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .dashboard { gap: 15px; padding: 18px 12px 30px; }
@@ -151,3 +151,6 @@
 .reopenLines legend { font-weight: 750; padding: 0 4px; }
 .reopenLines small { color: var(--ink-soft); }
 .reopenPlacement { grid-column: 1 / -1; }
+
+.caseFoot { flex-wrap: wrap; gap: 5px 12px; }
+.caseFoot > span { white-space: normal; overflow-wrap: anywhere; }

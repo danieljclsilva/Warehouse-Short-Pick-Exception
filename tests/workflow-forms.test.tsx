@@ -63,11 +63,21 @@ describe("workflow forms corrections", () => {
         line: line({ state: "OPEN", retrievalState: "FAILED", replenishmentState: "COMPLETED" }),
         projections: new Map(),
         actions: idleActions({ canRetrieve: true }),
-        retrievalPrompt: createElement("p", null, "retry prompt"),
       }),
     );
+    expect(html).toContain("Collect from 01.AA.1");
     expect(html).toContain("Could not retrieve");
     expect(html).toContain("Confirm retrieved");
+  });
+
+  it("keeps the discovered collection point distinct from the staged destination", () => {
+    const html = renderToString(createElement(SharedCaseLineCard, {
+      tr: trFor("en"), caseId: "case-1", casePhase: "STAGED", deliveryLocation: "HOLD-2",
+      line: line({ state: "FOUND", retrievalState: "PENDING", discoveredLocation: "09.AA.1" }),
+      projections: new Map(), actions: idleActions({ canRetrieve: true }),
+    }));
+    expect(html).toContain("Collect from 09.AA.1");
+    expect(html).toContain("Deliver to HOLD-2");
   });
 
   it("CLOSED lines are read-only: no writer, no request-check, no retrieve", () => {

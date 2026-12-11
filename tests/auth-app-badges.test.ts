@@ -89,7 +89,7 @@ describe("refreshBadgeCounts cancellation", () => {
     const photos = deferred<BadgeFetchResponse>();
     const fetchJson = vi.fn(async (url: string) => {
       session.calls.push(url);
-      return url === "/api/notifications" ? notifications.promise : photos.promise;
+      return url === "/api/notifications/badge" ? notifications.promise : photos.promise;
     });
     const generation = session.state.generation;
     const run = refreshBadgeCounts({
@@ -127,7 +127,7 @@ describe("refreshBadgeCounts cancellation", () => {
     await run;
     expect(session.setUnreadCount).not.toHaveBeenCalled();
     expect(session.setPendingPhotoCount).not.toHaveBeenCalled();
-    expect(session.calls).toEqual(["/api/notifications"]);
+    expect(session.calls).toEqual(["/api/notifications/badge"]);
   });
 
   it("user replacement mid-flight writes neither badge state", async () => {
@@ -151,7 +151,7 @@ describe("refreshBadgeCounts cancellation", () => {
     await run;
     expect(session.setUnreadCount).not.toHaveBeenCalled();
     expect(session.setPendingPhotoCount).not.toHaveBeenCalled();
-    expect(session.calls).toEqual(["/api/notifications"]);
+    expect(session.calls).toEqual(["/api/notifications/badge"]);
   });
 
   it("a stale closure never fires the second request after permission loss", async () => {
@@ -173,7 +173,7 @@ describe("refreshBadgeCounts cancellation", () => {
     session.state.generation += 1;
     notifications.resolve(jsonResponse({ unreadCount: 3 }));
     await run;
-    expect(session.calls).toEqual(["/api/notifications"]);
+    expect(session.calls).toEqual(["/api/notifications/badge"]);
     expect(session.setUnreadCount).not.toHaveBeenCalled();
     expect(session.setPendingPhotoCount).not.toHaveBeenCalled();
   });
@@ -200,7 +200,7 @@ describe("refreshBadgeCounts cancellation", () => {
     const photos = deferred<BadgeFetchResponse>();
     const fetchJson = vi.fn(async (url: string) => {
       session.calls.push(url);
-      return url === "/api/notifications" ? notifications.promise : photos.promise;
+      return url === "/api/notifications/badge" ? notifications.promise : photos.promise;
     });
     const generation = session.state.generation;
     const run = refreshBadgeCounts({
@@ -217,7 +217,7 @@ describe("refreshBadgeCounts cancellation", () => {
     await run;
     expect(session.setUnreadCount).not.toHaveBeenCalled();
     expect(session.setPendingPhotoCount).not.toHaveBeenCalled();
-    expect(session.calls).toEqual(["/api/notifications"]);
+    expect(session.calls).toEqual(["/api/notifications/badge"]);
   });
 
   it("view-disable after the second request fires drops only the pending write", async () => {
@@ -226,7 +226,7 @@ describe("refreshBadgeCounts cancellation", () => {
     const photos = deferred<BadgeFetchResponse>();
     const fetchJson = vi.fn(async (url: string) => {
       session.calls.push(url);
-      return url === "/api/notifications" ? notifications.promise : photos.promise;
+      return url === "/api/notifications/badge" ? notifications.promise : photos.promise;
     });
     const generation = session.state.generation;
     const run = refreshBadgeCounts({

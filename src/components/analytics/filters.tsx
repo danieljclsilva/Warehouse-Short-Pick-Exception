@@ -36,7 +36,8 @@ export function isoDay(date: Date): string {
 export function presetRange(days: number, today: Date): { from: string; to: string } {
   const to = isoDay(today);
   const from = new Date(today);
-  from.setDate(from.getDate() - days);
+  // The API includes both calendar dates. Today is already day one.
+  from.setDate(from.getDate() - (days - 1));
   return { from: isoDay(from), to };
 }
 

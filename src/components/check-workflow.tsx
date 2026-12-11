@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkers } from "./use-workers";
+import { mergeTimeline } from "./case-navigation";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale, MessageKey } from "@/i18n/messages";
 import { LiveRefreshStatus } from "@/components/live-refresh-status";
@@ -34,7 +37,6 @@ type Check = {
   startedAt: string | null;
   createdAt: string | null;
 };
-type Worker = { id: string; displayName: string; status: string; permissions: string[] };
 type CaseDetail = {
   id: string; orderNumber: string; phase: string; physicalState: string; physicalLocation: string | null;
   createdAt?: string; resolvedAt?: string | null; workingHours?: WorkingHours; responsibleName?: string | null; responsibleIdentifier?: string | null; source?: string; missingCount?: number;
@@ -68,7 +70,7 @@ type Props = {
 
 async function readJson(response: Response) {
   return (await response.json().catch(() => ({}))) as {
-    code?: string; checks?: Check[]; items?: Check[]; retrievals?: RetrievalItem[]; users?: Worker[]; case?: CaseDetail;
+    code?: string; checks?: Check[]; items?: Check[]; retrievals?: RetrievalItem[]; case?: CaseDetail;
     nextCursor?: string | null; total?: number; page?: number; pageSize?: number; totalPages?: number;
   };
 }
@@ -141,7 +143,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   useEffect(() => { cursorStacksRef.current = cursorStacks; }, [cursorStacks]);
   const checkPagesRef = useRef(checkPages);
   useEffect(() => { checkPagesRef.current = checkPages; }, [checkPages]);
-  const [workers, setWorkers] = useState<Worker[]>([]);
+  const { workers, failed: workersFailed } = useWorkers("checks", canAssign || canReassign);
   const [selectedWorkers, setSelectedWorkers] = useState<Record<string, string>>({});
   const [completionTaskId, setCompletionTaskId] = useState("");
   const [completionCode, setCompletionCode] = useState<"FOUND" | "FOUND_AT_ORIGINAL" | "NOT_FOUND" | "WRONG_LOCATION" | "OTHER">("FOUND");
@@ -150,6 +152,10 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   const [busyId, setBusyId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const errorAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorAlert.current?.scrollIntoView({ block: "center" });
+  }, [error]);
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [message, setMessage] = useState("");
@@ -168,7 +174,9 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
 
   const retrievalPageRef = useRef(retrievalMeta.page);
   useEffect(() => { retrievalPageRef.current = retrievalMeta.page; }, [retrievalMeta.page]);
-  const loadSection = useCallback(async (scope: "available" | "mine" | "active", page: number) => {
+  const requests = useRef({ available: 0, mine: 0, active: 0, retrievals: 0 });
+  const loadSection = useCallback(async function readSection(scope: "available" | "mine" | "active", page: number): Promise<void> {
+    const request = ++requests.current[scope];
     const history = cursorStacksRef.current[scope];
     const cursor = page > 1 ? history[page - 1] ?? null : null;
     const url = cursor
@@ -177,9 +185,11 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     const response = await fetch(url, { cache: "no-store" });
     const body = await readJson(response) as { checks?: Check[]; items?: Check[]; nextCursor?: string | null; total?: number };
     if (!response.ok) throw new Error(tr("checkActionFailed"));
+    if (request !== requests.current[scope]) return;
     const items = body.checks || body.items || [];
     const nextCursor = body.nextCursor ?? null;
     const total = typeof body.total === "number" ? body.total : items.length;
+    if (page > 1 && !items.length) return readSection(scope, 1);
     if (scope === "available") { setAvailable(items); setAvailableMeta({ total, nextCursor }); }
     if (scope === "mine") { setMine(items); setMineMeta({ total, nextCursor }); }
     if (scope === "active") { setActive(items); setActiveMeta({ total, nextCursor }); }
@@ -191,10 +201,13 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     });
     setCheckPages((current) => ({ ...current, [scope]: page }));
   }, [tr]);
-  const loadRetrievals = useCallback(async (nextPage = 1) => {
+  const loadRetrievals = useCallback(async function readRetrievals(nextPage = 1): Promise<void> {
+    const request = ++requests.current.retrievals;
     const response = await fetch(`/api/retrievals?page=${nextPage}&pageSize=20`, { cache: "no-store" });
     const body = await readJson(response);
     if (!response.ok) throw new Error(tr("checkActionFailed"));
+    if (request !== requests.current.retrievals) return;
+    if (nextPage > 1 && !body.retrievals?.length) return readRetrievals(1);
     setRetrievals(body.retrievals || []);
     setRetrievalMeta({
       total: typeof body.total === "number" ? body.total : (body.retrievals || []).length,
@@ -209,23 +222,18 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
       if (canComplete) await loadSection("mine", checkPagesRef.current.mine > 0 ? checkPagesRef.current.mine : 1);
       if (canReassign) await loadSection("active", checkPagesRef.current.active > 0 ? checkPagesRef.current.active : 1);
       if (canRetrieve) await loadRetrievals(retrievalPageRef.current);
-      if (canAssign || canReassign) {
-        const response = await fetch("/api/admin/users?page=1&pageSize=100", { cache: "no-store" });
-        const body = await readJson(response);
-        if (!response.ok) throw new Error(tr("checkActionFailed"));
-        setWorkers((body.users || []).filter((user) => user.status === "ACTIVE" && user.permissions.includes("COMPLETE_CHECK")));
-      }
-      setError("");
       return true;
     } catch {
       return false;
     } finally {
       setLoading(false);
     }
-  }, [canViewAvailable, canComplete, canReassign, canRetrieve, canAssign, tr, loadSection, loadRetrievals]);
+  }, [canViewAvailable, canComplete, canReassign, canRetrieve, loadSection, loadRetrievals]);
   const closeDetail = useCallback(() => {
     setCompletionTaskId("");
+    setError("");
     setDetail(null);
+    setMessage("");
     setReportLocationLineId(null);
     setReportLocationValue("");
     onFocusedClose?.();
@@ -242,11 +250,12 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
       const body = await readJson(response);
       if (!response.ok || !body.case) throw new Error("refresh failed");
       const updated = withReplenishmentProjection(body.case);
-      setDetail((current) => current?.id === detail.id ? updated : current);
+      setDetail(current => current?.id === detail.id && (current.eventsPagination?.page ?? 1) === timelinePage ? mergeTimeline(current, updated) : current);
     }
   }, [detail, load]);
   const liveState = useLiveRefresh(refreshLiveData);
 
+  const detailId = detail?.id;
   const openDetails = useCallback(async (caseId: string, timelinePage = 1, onAccessLost?: () => void) => {
     setError("");
     try {
@@ -255,9 +264,16 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
       const body = await readJson(response);
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
       setDetailTimelinePages((current) => ({ ...current, [caseId]: timelinePage }));
-      setDetail(withReplenishmentProjection(body.case as CaseDetail));
+      if (detailId !== caseId) {
+        setMessage("");
+        setReportLocationLineId(null);
+        setReportLocationValue("");
+        setCompletionTaskId("");
+      }
+      const record = withReplenishmentProjection(body.case as CaseDetail);
+      setDetail(current => mergeTimeline(current, record));
     } catch { setError(tr("caseLoadError")); }
-  }, [tr]);
+  }, [detailId, tr]);
   const focusConsumedRef = useRef(0);
   const focusedLineRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -288,7 +304,10 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     try {
       const response = await fetch(path, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
       const data = await readJson(response);
-      if (!response.ok) throw new Error(data.code === "CHECK_CAPACITY_REACHED" ? tr("checkCapacityReached") : tr("checkActionFailed"));
+      if (!response.ok) {
+        setError(tr(data.code === "CHECK_CAPACITY_REACHED" ? "checkCapacityReached" : "checkActionFailed"));
+        return false;
+      }
       setNotice(tr("checkActionSaved"));
       setCompletionTaskId("");
       setDiscoveredLocation("");
@@ -297,7 +316,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
       if (detail) await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1, closeDetail);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tr("checkActionFailed"));
+      setError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "checkActionFailed"));
       return false;
     } finally {
       setBusyId("");
@@ -328,7 +347,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     return <article className="check-card" key={check.id}>
       <div className="check-card-head"><strong>{tr("orderLabel")} <span className="work-card-identifier">{check.orderNumber}</span></strong><span>{check.casePhase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></div>
       <p className="check-card-item"><strong className="work-card-identifier">{check.location}</strong><span><span className="work-card-identifier">{check.sku}</span> ×{check.quantity}</span></p>
-      {check.assigneeName ? <p><span className="responsible-badge">{tr("checkResponsibleBadge", { name: check.assigneeName })}</span></p> : null}
+      {check.assigneeName ? <p><span className="responsible-badge">{tr("checkerByName", { name: check.assigneeName })}</span></p> : null}
       {check.assignedByName ? <p className="check-card-meta">{tr("checkAssignedBy", { name: check.assignedByName })}</p> : null}
       {elapsedBase && check.status !== "AVAILABLE" ? <p className="check-card-meta">{tr(check.status === "CLAIMED" ? "checkClaimedAgo" : "checkAssignedAgo", { age: formatCheckAge(elapsedBase) })}</p> : null}
       {canOpenCase && <button className="check-detail-button" type="button" onClick={() => void openDetails(check.caseId)}>{tr("openCase")}</button>}
@@ -340,7 +359,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   };
 
   if (detail) return <div className="check-workflow">
-    {error && <p className="case-alert" role="alert">{error}</p>}
+    {error && <p ref={errorAlert} className="case-alert" role="alert">{error}</p>}
     {notice && <p className="check-notice" role="status">{notice}</p>}
     <button className="case-back-button" type="button" disabled={Boolean(busyId)} onClick={closeDetail}>‹ {tr("backToAssignments")}</button>
     <CaseDetailView
@@ -373,7 +392,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
           && (line.retrievalResponsibleUserId === userId || (canViewAllOpenCases && canRetrieveForOthers));
         const reportable = canReportLocation && open && !["RESOLVED", "CANCELLED"].includes(line.state);
         const submitReportLocation = (lineId: string) => { void (async () => { setBusyId(lineId); setError(""); setNotice(""); try { const response = await fetch(`/api/cases/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(lineId)}/discovered-location`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ location: reportLocationValue.trim().toUpperCase() }), cache: "no-store" }); if (!response.ok) throw new Error(tr("reportLocationFailed")); setReportLocationLineId(null); setReportLocationValue(""); await load(); await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("reportLocationSaved")); } catch { setError(tr("reportLocationFailed")); } finally { setBusyId(""); } })(); };
-        return <span key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined} className="check-detail-line-anchor"><SharedCaseLineCard tr={tr} caseId={detail.id} casePhase={detail.phase} line={line} projections={new Map((rawProjections(detail) ?? []).map((entry) => [entry.lineId, { lineId: entry.lineId, displayStatus: entry.displayStatus ?? line.displayStatus ?? line.state, replenishment: (entry.replenishment ?? null) as { state: string; note: string | null; actorName: string | null } | null, nextActionCode: entry.nextActionCode ?? null, actionOwnerName: entry.actionOwnerName ?? null, blockingReasonCode: entry.blockingReasonCode ?? null }]))}
+        return <span key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined} className="check-detail-line-anchor"><SharedCaseLineCard tr={tr} caseId={detail.id} casePhase={detail.phase} deliveryLocation={detail.physicalLocation} line={line} projections={new Map((rawProjections(detail) ?? []).map((entry) => [entry.lineId, { lineId: entry.lineId, displayStatus: entry.displayStatus ?? line.displayStatus ?? line.state, replenishment: (entry.replenishment ?? null) as { state: string; note: string | null; actorName: string | null } | null, nextActionCode: entry.nextActionCode ?? null, actionOwnerName: entry.actionOwnerName ?? null, blockingReasonCode: entry.blockingReasonCode ?? null }]))}
           actions={{ canRecordReplenishment, canRetrieve: canRetrieveLine, canReportLocation, canRequestCheck: canAssign, busyId,
             onSaved: async () => { await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("replenishmentSaved")); },
             onRetrieve: (lineId, result) => { void mutate(lineId, `/api/cases/${detail.id}/lines/${lineId}/retrieve`, "POST", { result }); },
@@ -388,16 +407,17 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     />
   </div>;
   return <div className="check-workflow">
-    <div className="content-heading"><div><h1>{tr("assignments")}</h1></div><div className="live-refresh-controls"><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className="refresh-cases-button" onClick={() => void load()}>{tr("refresh")}</button></div></div>
-    {error && <p className="case-alert" role="alert">{error}</p>}
+    <div className="content-heading"><div><h1>{tr("assignments")}</h1></div><div className="live-refresh-controls"><LiveRefreshStatus state={liveState} tr={tr} /><button type="button" className="refresh-cases-button" onClick={() => { setError(""); void load().then(ok => { if (!ok) setError(tr("connectionFailed")); }); }}>{tr("refresh")}</button></div></div>
+    {error && <p ref={errorAlert} className="case-alert" role="alert">{error}</p>}
     {notice && <p className="check-notice" role="status">{notice}</p>}
-    {canComplete && <section className="check-section"><h2>{tr("myAssignedChecks")}</h2>{loading ? <p>{tr("loading")}</p> : mine.length ? <><div className="check-card-grid">{mine.map((check) => checkCard(check, "mine"))}</div><CheckSectionPager tr={tr} page={checkPages.mine} meta={mineMeta} onPage={(next) => void loadSection("mine", next)} /></> : <p className="check-empty">{tr("noAssignedChecks")}</p>}</section>}
-    {canRetrieve && <section className="check-section"><h2>{tr("myRetrievals")}</h2>{loading ? <p>{tr("loading")}</p> : retrievals.length ? <><div className="check-card-grid">{retrievals.map((item) => (
+    {workersFailed && <p className="case-alert" role="alert">{tr("replenishmentDirectoryFailed")}</p>}
+    {canComplete && <section className="check-section"><h2>{tr("myAssignedChecks")}</h2>{loading ? <p>{tr("loading")}</p> : mine.length ? <><div className="check-card-grid">{mine.map((check) => checkCard(check, "mine"))}</div><CheckSectionPager tr={tr} page={checkPages.mine} meta={mineMeta} onPage={(next) => void loadSection("mine", next).catch(() => setError(tr("caseLoadError")))} /></> : <p className="check-empty">{tr("noAssignedChecks")}</p>}</section>}
+    {canRetrieve && (!loading && !retrievals.length && liveState === "fresh" ? <p className="empty-pickups">{tr("emptyRetrievals")}</p> : <section className="check-section"><h2>{tr("myRetrievals")}</h2>{loading ? <p>{tr("loading")}</p> : retrievals.length ? <><div className="check-card-grid">{retrievals.map((item) => (
       <RetrievalCard key={item.lineId} item={item} tr={tr} busy={Boolean(busyId)}
         onOpenCase={() => void openDetails(item.caseId)}
         onRetrieve={(result) => void mutate(item.lineId, `/api/cases/${item.caseId}/lines/${item.lineId}/retrieve`, "POST", { result })} />
-    ))}</div><PaginationControls tr={tr} meta={retrievalMeta} loading={loading} onPage={(next) => void loadRetrievals(next)} /></> : <p className="check-empty">{tr("noRetrievals")}</p>}</section>}
-    {canViewAvailable && <section className="check-section"><h2>{tr("availableChecks")}</h2>{loading ? <p>{tr("loading")}</p> : available.length ? <><div className="check-card-grid">{available.map((check) => checkCard(check, "available"))}</div><CheckSectionPager tr={tr} page={checkPages.available} meta={availableMeta} onPage={(next) => void loadSection("available", next)} /></> : <p className="check-empty">{tr("noAvailableChecks")}</p>}</section>}
-    {canReassign && <section className="check-section"><h2>{tr("activeChecks")}</h2>{loading ? <p>{tr("loading")}</p> : active.length ? <><div className="check-card-grid">{active.map((check) => checkCard(check, "active"))}</div><CheckSectionPager tr={tr} page={checkPages.active} meta={activeMeta} onPage={(next) => void loadSection("active", next)} /></> : <p className="check-empty">{tr("noActiveChecks")}</p>}</section>}
+    ))}</div><PaginationControls tr={tr} meta={retrievalMeta} loading={loading} onPage={(next) => void loadRetrievals(next).catch(() => setError(tr("caseLoadError")))} /></> : <p className="check-empty">{tr("noRetrievals")}</p>}</section>)}
+    {canViewAvailable && <section className="check-section"><h2>{tr("availableChecks")}</h2>{loading ? <p>{tr("loading")}</p> : available.length ? <><div className="check-card-grid">{available.map((check) => checkCard(check, "available"))}</div><CheckSectionPager tr={tr} page={checkPages.available} meta={availableMeta} onPage={(next) => void loadSection("available", next).catch(() => setError(tr("caseLoadError")))} /></> : <p className="check-empty">{tr("noAvailableChecks")}</p>}</section>}
+    {canReassign && <section className="check-section"><h2>{tr("activeChecks")}</h2>{loading ? <p>{tr("loading")}</p> : active.length ? <><div className="check-card-grid">{active.map((check) => checkCard(check, "active"))}</div><CheckSectionPager tr={tr} page={checkPages.active} meta={activeMeta} onPage={(next) => void loadSection("active", next).catch(() => setError(tr("caseLoadError")))} /></> : <p className="check-empty">{tr("noActiveChecks")}</p>}</section>}
   </div>;
 }

@@ -1,5 +1,9 @@
 "use client";
 
+import { useAssignmentChime } from "./use-assignment-chime";
+import { ConnectionContext, ConnectionStatus, useConnectionSources } from "./connection-status";
+import { mergeTimeline } from "./case-navigation";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -449,8 +453,7 @@ function DeepCasePanel({ tr, locale, caseId, lineId, canViewMessages, canAct, fr
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      setStatus("loading");
-      setData(null);
+      if (timelinePage === 1) { setStatus("loading"); setData(null); }
     });
     fetch(`/api/cases/${encodeURIComponent(caseId)}?page=${timelinePage}&pageSize=50`, { credentials: "same-origin", cache: "no-store" })
       .then(async (response) => {
@@ -460,7 +463,7 @@ function DeepCasePanel({ tr, locale, caseId, lineId, canViewMessages, canAct, fr
         if (response.status === 403) { setStatus("forbidden"); return; }
         const body = envelope.case;
         if (!response.ok || !body?.id) { setStatus("failed"); return; }
-        setData({ ...body, lines: Array.isArray(body.lines) ? body.lines : [] });
+        setData(current => mergeTimeline(current, { ...body, lines: Array.isArray(body.lines) ? body.lines : [] }));
         setStatus("ready");
       })
       .catch(() => { if (!cancelled) setStatus("failed"); });
@@ -594,7 +597,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               && params.get("section") === "notifications";
             const pushNotificationId = window.location.pathname === "/" ? params.get("notification") : null;
             if (deepCase) {
-              const section = liveSectionForUser(body.user, null);
+              const section = liveSectionForUser(body.user, params.get("section") === "assignments" ? "CHECK" : null);
               if (section) {
                 setDeepCaseId(null);
                 setDeepLineId(null);
@@ -631,6 +634,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
   }, [router, pushLocaleToServer]);
 
   useEffect(() => {
+    document.documentElement.lang = locale;
     localeRef.current = locale;
     userRef.current = user;
     if (typeof window !== "undefined") window.localStorage.setItem("short-pick-language", locale);
@@ -647,6 +651,8 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
   // nor write badge state afterwards. Refs carry the live values so the
   // still-current check stays stable across renders.
   const badgeGenerationRef = useRef(0);
+  const { observe, reset: resetChime, ...sound } = useAssignmentChime();
+  const { sources, report } = useConnectionSources();
   const badgeMountedRef = useRef(true);
   const badgeEnabled = Boolean(user) && view === "workspace";
   const badgeIdentity = user ? `${user.id}:${user.role}:${[...user.permissions].sort().join(",")}` : "";
@@ -678,12 +684,22 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
       && userRef.current?.id === userId;
     await refreshBadgeCounts({
       user: captured,
+      onAssignment: observe,
       isCurrent,
-      fetchJson: (url) => fetch(url, { credentials: "same-origin", cache: "no-store" }),
+      fetchJson: async (url) => {
+        try {
+          const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+          if (isCurrent() && url.startsWith("/api/notifications")) report("badge", response.ok);
+          return response;
+        } catch (error) {
+          if (isCurrent()) report("badge", false);
+          throw error;
+        }
+      },
       setUnreadCount,
       setPendingPhotoCount,
     });
-  }, [badgeEnabled]);
+  }, [badgeEnabled, observe, report]);
   useVisibilityPolling(refreshBadges, 15_000, badgeEnabled);
   const handleAuthoritativeUnreadCount = useCallback((nextUnread: number) => {
     const current = userRef.current;
@@ -719,7 +735,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
       setDeepCaseFromNotification(true);
       setLiveFocus(null);
     }
-    router.replace(targetUrl, { scroll: false });
+    router.replace(section === "assignments" ? targetUrl + "&section=assignments" : targetUrl, { scroll: false });
   }, [router]);
   const openLiveCase = useCallback((caseId: string, lineId: string | null) => {
     if (!user) return;
@@ -857,7 +873,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
       const pushNotificationId = window.location.pathname === "/" ? params.get("notification") : null;
       const requestedSection = window.location.pathname === "/" && params.get("section") === "notifications";
       if (deepCase) {
-        const section = liveSectionForUser(body.user, null);
+        const section = liveSectionForUser(body.user, params.get("section") === "assignments" ? "CHECK" : null);
         if (section) {
           setDeepCaseId(null);
           setDeepLineId(null);
@@ -1013,6 +1029,8 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
       const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error("Logout failed");
       if (user) clearPending(user.id);
+      resetChime();
+      report("badge", null);
       setUser(null);
       setIdentifier("");
       setPin("");
@@ -1054,6 +1072,10 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               </button>
             ))}
           </nav>
+          <div className="mobile-preferences">
+            <ThemePicker tr={tr} />
+            <LanguagePicker locale={locale} label={tr("language")} onChange={changeLocale} />
+          </div>
           <div className="sidebar-bottom">
             <div className="account-row">
               <span className="avatar" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span>
@@ -1070,14 +1092,21 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               <span /><span /><span />
             </button>
             <div className="breadcrumb"><span>{tr("workspace")}</span><span className="breadcrumb-divider">/</span><strong>{tr(activeSection)}</strong></div>
+            <ConnectionStatus sources={sources} locale={locale} tr={tr} />
+            <button type="button" className="mobile-notifications" onClick={() => selectSection("notifications")}
+              aria-label={unreadCount ? tr("notificationsUnread", { count: String(unreadCount) }) : tr("notifications")}>
+              <Icon name="notifications" size={22} />
+              {unreadCount > 0 && <span>{unreadCount > 99 ? "99+" : unreadCount}</span>}
+            </button>
             <div className="topbar-actions"><ThemePicker tr={tr} /><LanguagePicker locale={locale} label={tr("language")} onChange={changeLocale} /><span className="avatar avatar-small" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span></div>
           </header>
           <div className="christmas-greeting">
             <p>{tr("merryChristmas")}</p>
           </div>
+          <ConnectionContext.Provider value={report}>
           <main className="workspace-content">
             {deepCaseId ? (
-              <DeepCasePanel tr={tr} locale={locale} caseId={deepCaseId} lineId={deepLineId} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAct={user.permissions.some((permission) => ["REPORT_SHORT_PICK", "CLAIM_CHECK", "COMPLETE_CHECK", "ASSIGN_CHECK", "REASSIGN_CHECK", "CONFIRM_RETRIEVAL", "ADD_CASE_MESSAGE", "RESOLVE_CASE", "RECORD_REPLENISHMENT", "MARK_ORDER_STAGED"].includes(permission))} fromNotification={deepCaseFromNotification} overlay onClose={closeDeepCase} onOpenLive={openLiveCase} />
+              <DeepCasePanel key={deepCaseId} tr={tr} locale={locale} caseId={deepCaseId} lineId={deepLineId} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAct={user.permissions.some((permission) => ["REPORT_SHORT_PICK", "CLAIM_CHECK", "COMPLETE_CHECK", "ASSIGN_CHECK", "REASSIGN_CHECK", "CONFIRM_RETRIEVAL", "ADD_CASE_MESSAGE", "RESOLVE_CASE", "RECORD_REPLENISHMENT", "MARK_ORDER_STAGED"].includes(permission))} fromNotification={deepCaseFromNotification} overlay onClose={closeDeepCase} onOpenLive={openLiveCase} />
             ) : null}
             {activeSection === "configuration" && allowedNavigation.some((item) => item.key === "configuration") ? (
               <ConfigurationPanel tr={tr} locale={locale} role={user.role} />
@@ -1110,6 +1139,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               />
             ) : activeSection === "notifications" ? (
               <NotificationCenter
+                sound={sound}
                 key={user.id}
                 tr={tr}
                 locale={locale}
@@ -1183,6 +1213,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
               </>
             )}
           </main>
+          </ConnectionContext.Provider>
         </div>
         </div>
       </ErrorLogUserScope>

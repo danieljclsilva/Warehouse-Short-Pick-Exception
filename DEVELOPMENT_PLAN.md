@@ -587,3 +587,36 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - The Operations dashboard uses more of the desktop workspace. The open and recently closed queues use up to three columns and maintain left-to-right reading and keyboard order. A filtered result occupies one column, and phones keep a single-column queue.
 - With simulated orders and a 1920 × 1000 Chrome viewport, nine complete open case cards fit before scrolling, up from three. The grid works with the Christmas theme on or off. Chrome checks at 320–2560 px covered all four locales, sorting, phase and search filters, and opening both open and closed cases. At 1280 px in Polish, a 64-digit order number wrapped within its card. Mobile coverage used viewport emulation.
 - All 519 tests and six critical HTTP workflows passed on disposable PostgreSQL 16. Lint, type checking, migration validation, clean migration application, and both builds passed.
+
+## December review · 1. Order and quantity accuracy (2026-12-11)
+
+- My Work uses one selection for display and submission. New reports and existing cases are mutually exclusive. Changing orders clears the previous line, message and staging confirmation. Assignments clears unsent notes on a case change. Quantity can be blank during editing and must be a positive integer at save.
+- Local verification on disposable PostgreSQL 16 passed all 519 tests, type checking, Drizzle validation and clean migrations. Fixed the lint memoization finding and verified the affected file. Browser regression coverage follows with the combined workflow changes. No schema change.
+
+## December review · 2. Queue, connection and navigation reliability (2026-12-11)
+
+- Empty later pages of checks and retrievals recover to the first page. Case timeline pages retain earlier events during refresh, and check notification URLs preserve the Assignments destination. Switching away from a linked order replaces the stale URL.
+- The workspace header tracks successful foreground updates, delayed feeds and offline status. Failed picker saves keep their values and show translated retry guidance beside the button. Offline submission remains unsupported.
+- All 519 existing tests, type checking and Drizzle validation passed locally. Lint completed with a cleanup warning in the refresh hook, corrected before the next verification run. Physical connectivity loss still needs device testing.
+
+## December review · 3. Report ranges and worker selection (2026-12-11)
+
+- Inclusive date presets and the default dashboard range now span 7, 30 and 90 dates as labeled. Existing UTC reporting boundaries remain unchanged.
+- The check and case selectors request all pages of a minimal, role-filtered active directory. Operation-specific permission checks and existing assignment validation remain on the server. Lists refresh every minute in visible tabs.
+- All 523 tests, lint, type checking and Drizzle validation passed. Regression tests cover the inclusive API range and timeline merging. No database changes. Very large teams may benefit from a searchable selector later.
+
+## December review · 4. Warehouse workflows and browser regression coverage (2026-12-11)
+
+- Picker forms keep the order number in view and repeat it on the save button. Opening a form focuses Location. A scan or Enter advances to SKU. Empty pickup lists collapse, and retrieval actions show collection and staged delivery locations.
+- The operations queue searches SKUs and locations and filters unclaimed checks, failed retrievals, staged cases with missing responsibility and overdue cases before pagination. Overdue uses each case's configured working hours. Summary counts still cover all open work.
+- Mobile navigation now contains appearance and language controls. The header shows the page, update status and notification shortcut. The test banner reserves its own space. All four dictionaries include the new labels and recovery messages.
+- The notification badge reads an aggregate count and latest unread assignment time. The optional sound previews when enabled and applies to this open tab. Reloading or signing out resets it. There are no changes to background push or session lifetimes.
+- Added the Playwright Chromium workflow to CI and documented local use in README. The suite creates isolated accounts and a temporary migrated database. It exercises order selection, draft isolation, quantity replacement, offline recovery, navigation, queue pagination, filters, a directory with over 100 workers, timeline expansion and report dates.
+- Local QA uses synthetic data and emulated mobile viewports. Physical scanner input, installed iOS behavior and audibility on warehouse devices remain unverified. Saving still requires a connection. No schema or environment changes, production deployment or production data access.
+- Final local verification passed on disposable PostgreSQL 16 with 524 tests, six critical HTTP flows, 11 security acceptance checks, Chromium browser workflows, lint, type checking, Drizzle validation, clean migration application, and optimized app and worker builds. The browser suite verifies that the retry button and message remain in view after simulated connection loss.
+
+## Mobile Christmas menu (2026-12-11)
+
+- The Christmas illustration now shares the Short Pick brand row on phones and short touch screens, so its placement is independent of the number of menu items. Tall desktop layouts retain the larger footer scene.
+- Playwright verified the Picker and Team Leader menus at 320 × 640, 390 × 844, 320 × 568 and 844 × 390 in Chromium emulation. Checks included dark mode, opting out, scrolling to Sign out, and keeping the illustration above navigation. The mobile browser tests use a fixed December date so seasonal coverage runs year-round.
+- All 524 tests, browser workflows, lint, type checking, Drizzle validation, clean migration application and optimized builds passed locally. Physical devices remain unverified.

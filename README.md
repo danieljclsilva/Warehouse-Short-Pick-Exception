@@ -43,6 +43,15 @@ npm run db:check
 
 `db:check` uses `.env`; test commands use `.env.test`. CI also runs backup, lifecycle-script, end-to-end, and secret-scanning checks.
 
+The browser regression suite uses the optimized build, a fresh local PostgreSQL database and isolated Chromium profiles. After `npm run build`, set `PGHOST`, `PGPORT`, `PGUSER` and any required `PGPASSWORD` for a **local** role allowed to create and drop test databases. Then run the following commands.
+
+```sh
+npx playwright-core install chromium --only-shell
+npm run test:e2e:browser
+```
+
+To capture synthetic mobile and desktop screenshots, add `-- --screenshots=/path/to/output` to the test command. The suite starts its own local server and removes its database on exit.
+
 ## Fork collaboration
 
 Treat this upstream repository's `main` as the shared source of truth. Fork owners should sync their `main` before starting work, create a feature branch, and open a pull request back to upstream. Enable maintainer edits when collaborators should be able to update that PR branch.

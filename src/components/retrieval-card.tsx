@@ -29,7 +29,7 @@ export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
         <span>{tr(item.retrievalState === "FAILED" ? "retrievalFailed" : "retrievalPending")}</span>
       </div>
       <p className="check-card-item">
-        <strong>{item.discoveredLocation ? `${tr("newLocation")} · ` : ""}<span className="work-card-identifier">{item.retrievalLocation}</span></strong>
+        <strong><span className="work-card-identifier">{tr("collectFrom", { location: item.retrievalLocation })}</span></strong>
         <span><span className="work-card-identifier">{item.sku}</span> ×{item.quantity}</span>
       </p>
       {item.casePhase === "STAGED" && item.physicalLocation && (

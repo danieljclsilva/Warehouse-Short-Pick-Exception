@@ -48,3 +48,7 @@ jobs:
         run: timeout --signal=TERM --kill-after=15s 5m npm run test:e2e:critical
       - name: Run security E2E suite
         run: timeout --signal=TERM --kill-after=15s 5m npm run test:e2e:security
+      - name: Install Chromium for browser checks
+        run: npx playwright-core install --with-deps chromium --only-shell
+      - name: Run mobile and desktop browser workflows
+        run: timeout --signal=TERM --kill-after=15s 5m npm run test:e2e:browser
