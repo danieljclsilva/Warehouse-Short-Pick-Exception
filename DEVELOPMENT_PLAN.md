@@ -620,3 +620,9 @@ Wave 0 (2026-09-28) delivered docs-only contracts: PRD amendments plus the bindi
 - The Christmas illustration now shares the Short Pick brand row on phones and short touch screens, so its placement is independent of the number of menu items. Tall desktop layouts retain the larger footer scene.
 - Playwright verified the Picker and Team Leader menus at 320 × 640, 390 × 844, 320 × 568 and 844 × 390 in Chromium emulation. Checks included dark mode, opting out, scrolling to Sign out, and keeping the illustration above navigation. The mobile browser tests use a fixed December date so seasonal coverage runs year-round.
 - All 524 tests, browser workflows, lint, type checking, Drizzle validation, clean migration application and optimized builds passed locally. Physical devices remain unverified.
+
+## Traditional Christmas palette (2026-12-13)
+
+- Applied the approved red, pine green, ivory and gold design to the seasonal workspace in light and dark modes. Five transparent WebP illustrations generated with ImageGen decorate the greeting, sidebar, dashboard metrics and queue header. The greeting stays translated and the seasonal window and opt-out behavior are unchanged.
+- Fixed narrow dashboard layouts where the live status, translated action labels and badges could push content off screen. The wrapping fix applies with Christmas on or off. Added 320 px browser coverage for the greeting and workspace in all four languages for Pickers and Team Leaders.
+- Verified the dashboard with simulated orders at widths from 320 to 1920 px, including toggling Christmas off, reloading and turning it back on. All 524 tests, Chromium browser workflows, lint, type checking, Drizzle validation, clean PostgreSQL 16 migration application and optimized application and worker builds passed. Verification was local with mobile emulation. Physical devices and production remain unverified.

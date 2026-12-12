@@ -17,124 +17,112 @@
 }
 
 :root[data-christmas="true"] {
-  --canvas: #eef3ef;
-  --surface: #fffbf2;
-  --input: #fffdf7;
-  --hover: #f4eadb;
-  --ink: #182c24;
-  --ink-soft: #3c5248;
-  --muted: #56695e;
-  --line: #e4d1b3;
-  --line-strong: #b7a383;
-  --green: #13513e;
-  --green-hover: #103e31;
-  --green-wash: #e5eee4;
-  --coral: #a42e43;
-  --coral-wash: #f8e9ec;
-  --warn-ink: #6d481e;
-  --warn-line: #d3b376;
-  --warn-wash: #fff4d9;
-  --error-ink: #871f37;
-  --error-line: #dca2ae;
+  --canvas: #fff9eb;
+  --surface: #fff;
+  --input: #fffdf8;
+  --hover: #f5ecd8;
+  --ink: #092d13;
+  --ink-soft: #24452a;
+  --muted: #43593a;
+  --line: #e6c692;
+  --line-strong: #ac895c;
+  --green: #074c18;
+  --green-hover: #043b12;
+  --green-wash: #e5f2dc;
+  --coral: #bd100d;
+  --coral-wash: #ffebe5;
+  --warn-ink: #693e04;
+  --warn-line: #d3a454;
+  --warn-wash: #fff1cc;
+  --error-ink: #8e1109;
+  --error-line: #e19f8f;
   --tone-blue: #42807a;
   --tone-mint: #55845b;
   --tone-amber: #b08439;
   --tone-lavender: #8d709a;
   --tone-rose: #a94758;
   --tone-gray: #808a71;
-  --nav-ink: #42584b;
-  --topbar: #fff7eb;
-  --placeholder: #617267;
-  --focus-ring: #96713b;
-  --backdrop: rgb(23 39 28 / 48%);
-  --shadow-strong: rgb(55 47 29 / 13%);
-  --auth-intro: #edf0e6;
-  --brand-dot: #e8c47e;
+  --nav-ink: #315235;
+  --topbar: #fff9eb;
+  --placeholder: #6b6956;
+  --focus-ring: #905809;
+  --backdrop: rgb(15 32 12 / 48%);
+  --shadow-strong: rgb(95 58 7 / 10%);
+  --auth-intro: #fff6de;
+  --brand-dot: #e9b23c;
 
-  --christmas-gold: #b48b44;
-  --christmas-foil: #d3b680;
-  --christmas-sage: #e8f0e5;
-  --christmas-paper: #fcf0dc;
-  --christmas-blush: #f7e3e3;
-  --christmas-fir: #184a39;
-  --christmas-cranberry: #9e2b43;
-  --christmas-identifier-ink: #85263e;
-  --christmas-on-color: #fff7e8;
-  --christmas-on-color-muted: #f3e4cf;
-  --christmas-action-glaze: linear-gradient(180deg, rgb(255 230 180 / 15%), transparent 58%);
+  --christmas-gold: #bc7c0a;
+  --christmas-foil: #d8a443;
+  --christmas-sage: #ecf4e3;
+  --christmas-paper: #fffbf2;
+  --christmas-fir: #074422;
+  --christmas-red: #be0907;
+  --christmas-identifier-ink: #b30a06;
+  --christmas-on-color: #fff;
+  --christmas-on-color-muted: #fff9e9;
+  --christmas-action-glaze: linear-gradient(180deg, rgb(255 230 180 / 12%), transparent 58%);
 
   --christmas-snow: url("/christmas-snow.svg");
   --christmas-lights: url("/christmas-lights.svg") left top / 144px 14px repeat-x;
   --christmas-light-bloom:
-    radial-gradient(ellipse 10px 8px at 18px 10px, rgb(255 210 127 / 64%), transparent) left top / 36px 14px repeat-x;
-  --christmas-header-stripes:
-    repeating-linear-gradient(128deg, #ab1c3e 0 15px, #fff1d8 15px 26px, #1d714e 26px 31px, #fff1d8 31px 40px);
-  --christmas-header-color: linear-gradient(105deg, #7d142a, #a51638 62%, #86132b);
-  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #26604a, #113c2e 80%);
-  --christmas-canvas-light:
-    radial-gradient(ellipse 60% 430px at right 600px, #f9edd8, transparent),
-    linear-gradient(165deg, #fcfefd, #e7f0ef 390px, transparent 770px);
-  --christmas-sidebar-fir: radial-gradient(ellipse at top left, #20503b, #0c3028 84%);
-  --christmas-scene-halo: rgb(214 234 231 / 28%);
-  --christmas-scene-filter: drop-shadow(0 5px 5px rgb(6 31 39 / 62%));
-  --christmas-bells: url("/christmas-bells.svg");
-  --christmas-parcel: url("/christmas-parcel.svg");
+    radial-gradient(ellipse 10px 9px at 18px 10px, #ffdb68, rgb(255 200 44 / 40%) 45%, transparent) left top / 36px 20px repeat-x;
+  --christmas-header-color: linear-gradient(105deg, #9b0203, #ca0806 62%, #9f0202);
+  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #135126, #033313 80%);
+  --christmas-sidebar-fir: radial-gradient(ellipse at top left, #0b411d, #003215 84%);
+  --christmas-scene-halo: rgb(255 187 38 / 13%);
+  --christmas-scene-filter: drop-shadow(0 4px 4px rgb(4 25 7 / 50%));
+  --christmas-bells: url("/christmas-bells.webp");
+  --christmas-parcel: url("/christmas-parcel.webp");
   --christmas-candles: url("/christmas-candle.svg");
   --christmas-sprig: url("/christmas-sprig.svg");
   --christmas-heading-art:
     url("/christmas-heading-art.webp") right center / contain no-repeat,
-    radial-gradient(ellipse at 55% center, var(--christmas-heading-art-glow), transparent 70%);
+    radial-gradient(ellipse closest-side, var(--christmas-heading-art-glow), transparent);
   --christmas-heading-art-glow: rgb(223 174 95 / 18%);
   --christmas-scene: url("/christmas-storybook.webp");
-  --christmas-gilding: linear-gradient(90deg, transparent, var(--christmas-gold) 28% 72%, transparent);
+  --christmas-gilding: linear-gradient(100deg, #af7000, #ffdc72 40%, #d89c1d 68%, #a56700);
   --christmas-candy-cane: repeating-linear-gradient(
     135deg,
-    var(--christmas-cranberry) 0 7px,
+    var(--christmas-red) 0 7px,
     #f9e7d0 7px 13px
   );
 
-  --christmas-paper-background: linear-gradient(125deg, var(--surface) 30%, var(--christmas-paper));
-  --christmas-panel-background: var(--christmas-gilding) top / 100% 2px no-repeat, var(--christmas-paper-background);
+  --christmas-paper-background: linear-gradient(125deg, var(--christmas-paper), var(--input));
+  --christmas-panel-background: var(--christmas-paper-background);
+  --christmas-detail-background: var(--surface);
   --christmas-card-background:
-    linear-gradient(var(--christmas-cranberry), var(--christmas-cranberry)) left / 3px 100% no-repeat,
-    linear-gradient(115deg, var(--christmas-blush), var(--surface) 70%);
-  --christmas-detail-background: linear-gradient(120deg, var(--christmas-sage), var(--surface) 72%);
-  --christmas-line-background:
     linear-gradient(var(--christmas-fir), var(--christmas-fir)) left / 4px 100% no-repeat,
-    var(--christmas-detail-background);
+    var(--surface);
+  --christmas-line-background: var(--christmas-card-background);
   --christmas-dialog-trim: var(--christmas-candy-cane) top / 100% 6px no-repeat;
   --christmas-dialog-background: var(--christmas-dialog-trim), var(--christmas-paper-background);
   --christmas-message-background: var(--christmas-candy-cane) left / 5px 100% no-repeat;
-  --christmas-metric-background: var(--christmas-panel-background);
-  --christmas-fir-metric-background:
-    var(--christmas-gilding) bottom / 100% 2px no-repeat,
-    radial-gradient(ellipse at top right, #2d654a, var(--christmas-fir) 76%);
-  --christmas-cranberry-metric-background:
-    var(--christmas-gilding) bottom / 100% 2px no-repeat,
-    radial-gradient(ellipse at top right, #ad4051, #7d2239 76%);
-  --christmas-row-background: linear-gradient(100deg, var(--christmas-sage), var(--surface) 74%);
+  --christmas-metric-background: var(--christmas-paper-background);
+  --christmas-fir-metric-background: linear-gradient(155deg, #09611d, #002f12);
+  --christmas-red-metric-background: linear-gradient(155deg, #d60803, #9d0000);
+  --christmas-row-background: var(--surface);
 }
 
 :root[data-theme="dark"][data-christmas="true"] {
-  --canvas: #0c1e1c;
-  --surface: #192a22;
-  --input: #1d3127;
-  --hover: #2a4034;
-  --ink: #f3f0e2;
-  --ink-soft: #d2e0d4;
-  --muted: #abbeb1;
-  --line: #3c5044;
-  --line-strong: #718471;
-  --green: #9bd6af;
-  --green-hover: #b2e5c1;
-  --green-wash: #244235;
-  --coral: #f09aa9;
-  --coral-wash: #402730;
-  --warn-ink: #f4cb85;
+  --canvas: #081b0f;
+  --surface: #162e1d;
+  --input: #112819;
+  --hover: #32432a;
+  --ink: #fff8e6;
+  --ink-soft: #e3ebd8;
+  --muted: #c3cfb6;
+  --line: #685838;
+  --line-strong: #a89065;
+  --green: #a6e2ab;
+  --green-hover: #c3f4bf;
+  --green-wash: #204928;
+  --coral: #ff9486;
+  --coral-wash: #4a211c;
+  --warn-ink: #ffd98e;
   --warn-line: #967443;
-  --warn-wash: #322c21;
-  --error-ink: #ffc0ca;
-  --error-line: #9f6471;
+  --warn-wash: #392e15;
+  --error-ink: #ffc1af;
+  --error-line: #af6151;
   --tone-blue: #79b4b1;
   --tone-mint: #8ac99f;
   --tone-amber: #d5af6a;
@@ -142,31 +130,24 @@
   --tone-rose: #db8898;
   --tone-gray: #9eac9a;
   --nav-ink: #d2dfd1;
-  --topbar: #16271f;
-  --placeholder: #a8bbaf;
-  --focus-ring: #e0b56c;
+  --topbar: #112819;
+  --placeholder: #b2c2a8;
+  --focus-ring: #ffce63;
   --backdrop: rgb(5 13 9 / 65%);
   --shadow-strong: rgb(4 13 8 / 42%);
-  --auth-intro: #17271f;
+  --auth-intro: #112819;
 
-  --christmas-gold: #dfb871;
-  --christmas-foil: #8d754f;
-  --christmas-sage: #223f32;
-  --christmas-paper: #2d3025;
-  --christmas-blush: #3a2930;
-  --christmas-fir: #276247;
-  --christmas-cranberry: #bd4d65;
-  --christmas-identifier-ink: #ffbccb;
+  --christmas-gold: #e7b84c;
+  --christmas-foil: #97712d;
+  --christmas-sage: #24422b;
+  --christmas-paper: #1d3120;
+  --christmas-fir: #69ab6e;
+  --christmas-identifier-ink: #ffa391;
   --christmas-snow: url("/christmas-snow-night.svg");
-  --christmas-canvas-light:
-    radial-gradient(ellipse 66% 500px at 88% top, rgb(224 144 65 / 23%), transparent),
-    radial-gradient(ellipse at 51% 13%, rgb(35 70 61 / 45%), rgb(3 14 15 / 26%));
-  --christmas-header-color: linear-gradient(105deg, #681024, #8f1532 60%, #72102a);
-  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #205441, #0d3026 83%);
-  --christmas-sidebar-fir: radial-gradient(ellipse at top left, #1d4238, #091f1c 86%);
-  --christmas-scene-halo: rgb(239 167 74 / 37%);
-  --christmas-scene-filter: brightness(.84) saturate(.94);
-  --christmas-scene-mask: linear-gradient(black 86%, transparent 100%);
+  --christmas-header-color: linear-gradient(105deg, #780605, #a20806 60%, #770404);
+  --christmas-banner-color: radial-gradient(ellipse at 50% 12%, #0c411c, #022a11 83%);
+  --christmas-sidebar-fir: radial-gradient(ellipse at top left, #0b3719, #021f0d 86%);
+  --christmas-scene-filter: brightness(.9);
   --christmas-candle-glow: radial-gradient(ellipse at top right, rgb(216 151 71 / 20%), transparent 49%);
   --christmas-heading-art-glow: rgb(230 162 71 / 30%);
 }
@@ -176,7 +157,7 @@
 }
 
 :root[data-christmas="true"] .app-shell {
-  background: var(--christmas-canvas-light), var(--canvas);
+  background: radial-gradient(ellipse at top, var(--christmas-paper), transparent 70%), var(--canvas);
 }
 
 :root[data-christmas="true"] .shell-main {
@@ -187,18 +168,19 @@
 }
 
 :root[data-christmas="true"] .topbar {
-  --ink: #fff3df;
-  --muted: #f5ded7;
-  --input: #21382e;
-  --line-strong: #8da28f;
-  --hover: #74182c;
-  --green: #cbebcf;
-  --green-wash: #214638;
+  --ink: #fff;
+  --muted: #fff4e3;
+  --input: #033b13;
+  --line-strong: #edbe60;
+  --hover: #125726;
+  --green: #fff0bc;
+  --green-wash: #074422;
+  --focus-ring: #fff3be;
   color-scheme: dark;
   background:
     var(--christmas-lights),
     var(--christmas-light-bloom),
-    var(--christmas-header-stripes) left bottom / 100% 6px no-repeat,
+    var(--christmas-gilding) left bottom / 100% 3px no-repeat,
     var(--christmas-header-color);
   border-bottom-color: var(--christmas-foil);
 }
@@ -218,37 +200,43 @@
 .christmas-greeting > p {
   position: absolute;
   inset: 0 0 auto;
-  isolation: isolate;
-  display: grid;
+  display: flex;
   height: var(--workspace-intro-space);
-  overflow: hidden;
-  place-items: center;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(8px, 2vw, 32px);
   margin: 0;
-  color: #fff0d6;
-  background: var(--christmas-banner-color);
-  box-shadow: inset 0 -1px var(--christmas-gold);
-  font: italic 600 clamp(14px, 1.9vw, 24px) / 1.2 "Libre Baskerville", Georgia, serif;
-  text-shadow: 0 1px 5px #0e2d24;
+  color: #ffe295;
+  background:
+    var(--christmas-gilding) bottom / 100% 3px no-repeat,
+    var(--christmas-banner-color);
+  font: italic 600 clamp(17px, 2.4vw, 37px) / 1.2 "Libre Baskerville", Georgia, serif;
+  letter-spacing: .02em;
+  text-shadow: 0 1px #ae6e02, 0 2px 4px #06210b;
   white-space: nowrap;
 }
 
+/* The branches share the space left by the translated greeting. */
 .christmas-greeting > p::before,
 .christmas-greeting > p::after {
-  position: absolute;
-  inset-block: 0;
-  z-index: -1;
-  width: min(27%, calc(var(--workspace-intro-space) * 3.2));
-  background: url("/christmas-banner-garland.webp") left center / contain no-repeat;
+  flex: 1 1 0;
+  height: 100%;
+  background: url("/christmas-banner-garland.webp") left center / auto 100% no-repeat;
   content: "";
 }
 
-.christmas-greeting > p::before {
-  inset-inline-start: 0;
+.christmas-greeting > p::after {
+  transform: scaleX(-1);
 }
 
-.christmas-greeting > p::after {
-  inset-inline-end: 0;
-  transform: scaleX(-1);
+@media (min-width: 761px) {
+  .christmas-greeting > p::before,
+  .christmas-greeting > p::after {
+    height: 130%;
+    align-self: flex-start;
+    margin-top: -4px;
+    background-size: contain;
+  }
 }
 
 :root[data-christmas="true"] .picker-workflow {
@@ -262,22 +250,22 @@
 }
 
 :root[data-christmas="true"] .sidebar {
-  --ink: #f8f0db;
-  --muted: #c5d5c6;
-  --nav-ink: #e5eee0;
-  --line: #435c4b;
-  --hover: #224735;
-  --green: #f4d59a;
-  --green-wash: #294d3a;
-  --focus-ring: #e0b56c;
-  --coral: #9c3c4f;
-  --on-coral: #fff8f1;
+  --ink: #fffdf3;
+  --muted: #e7efdb;
+  --nav-ink: #fffdf3;
+  --line: #386339;
+  --hover: #155526;
+  --green: #ffebac;
+  --green-wash: #155526;
+  --focus-ring: #ffdc72;
+  --coral: #d30704;
+  --on-coral: #fff;
   background: var(--christmas-sidebar-fir);
 }
 
 @media (min-width: 761px) and (min-height: 840px) {
   :root[data-christmas="true"] .sidebar {
-    --christmas-scene-size: clamp(90px, calc(100dvh - 747px), 220px);
+    --christmas-scene-size: clamp(90px, calc(100dvh - 747px), 240px);
     --christmas-scene-bottom: 154px;
     background:
       radial-gradient(
@@ -296,20 +284,23 @@
     translate: -50% 0;
     background: var(--christmas-scene) center / contain no-repeat;
     filter: var(--christmas-scene-filter);
-    mask-image: var(--christmas-scene-mask, none);
     pointer-events: none;
     content: "";
   }
 }
 
+:root[data-christmas="true"] .sidebar-bottom {
+  border-top-color: #e7b84c;
+}
+
 :root[data-christmas="true"] .sidebar .nav-item-active {
-  color: #fff6ea;
-  background: linear-gradient(112deg, #9d2a42, #801c32);
-  box-shadow: inset 0 0 0 1px rgb(233 179 136 / 36%);
+  color: #fff;
+  background: linear-gradient(112deg, #d40805, #a40302);
+  box-shadow: inset 0 0 0 2px #f4c754, 0 2px 5px rgb(0 0 0 / 20%);
 }
 
 :root[data-christmas="true"] .sidebar .nav-item-active:hover {
-  background: linear-gradient(112deg, #ad344d, #8e2840);
+  background: var(--christmas-red);
 }
 
 :root[data-christmas="true"] .primary-button {
@@ -469,11 +460,11 @@
 
 :root[data-christmas="true"] .christmas-toggle::before {
   border-color: var(--christmas-gold);
-  background: #1b4834;
+  background: #033b13;
 }
 
 :root[data-christmas="true"] .christmas-toggle:hover::before {
-  background: #25553e;
+  background: #125726;
 }
 
 :root[data-christmas="true"] .christmas-tree-boughs {
@@ -523,13 +514,12 @@
       var(--christmas-scene) center / contain no-repeat,
       radial-gradient(ellipse closest-side, var(--christmas-scene-halo), transparent);
     filter: var(--christmas-scene-filter);
-    mask-image: var(--christmas-scene-mask, none);
     pointer-events: none;
   }
   :root[data-christmas="true"] .sidebar-label { margin-top: 2px; }
 }
 
 @media (max-width: 760px) {
-  :root[data-christmas="true"] .mobile-notifications span { color: #72142b; }
-  :root[data-christmas="true"] .mobile-preferences { --ink: #fff3df; --input: #21382e; --muted: #e5eee0; color-scheme: dark; }
+  :root[data-christmas="true"] .mobile-notifications span { color: #9c0805; }
+  :root[data-christmas="true"] .mobile-preferences { --ink: #fff3df; --input: #033b13; --muted: #e5eee0; color-scheme: dark; }
 }

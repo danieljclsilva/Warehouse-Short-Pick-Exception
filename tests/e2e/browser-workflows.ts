@@ -30,6 +30,21 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     return page;
   }
   const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+  async function checkMobileLanguages(page: Page) {
+    const menu = page.locator(".sidebar-open");
+    const greeting = page.locator(".christmas-greeting p");
+    await greeting.waitFor();
+    for (const language of ["nl", "pl", "es", "en"]) {
+      const updated = page.waitForResponse(r => r.url().endsWith("/api/profile") && r.request().method() === "PATCH" && r.ok());
+      await menu.locator(".language-field select").selectOption(language);
+      await updated;
+      await page.locator(`html[lang="${language}"]`).waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      for (const region of [menu, page.locator(".topbar"), greeting, page.locator(".workspace-content")]) {
+        assert.ok(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1), language + " overflow in " + region);
+      }
+    }
+  }
   async function checkChristmasMenu(page: Page, name: string) {
     const menu = page.locator(".sidebar-open");
     await menu.waitFor();
@@ -74,15 +89,7 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     await menu.waitFor();
     await page.setViewportSize({ width: 320, height: 640 });
     await checkChristmasMenu(page, "santa-picker");
-    for (const language of ["nl", "pl", "es", "en"]) {
-      const updated = page.waitForResponse(r => r.url().endsWith("/api/profile") && r.request().method() === "PATCH" && r.ok());
-      await menu.locator(".language-field select").selectOption(language);
-      await updated;
-      await page.locator(`html[lang="${language}"]`).waitFor();
-      for (const region of [menu, page.locator(".topbar")]) {
-        assert.ok(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1), language + " overflow");
-      }
-    }
+    await checkMobileLanguages(page);
     const theme = menu.locator(".theme-field select");
     await theme.selectOption("dark");
     assert.equal(await theme.inputValue(), "dark");
@@ -175,6 +182,7 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     await mobileLeader.emulateMedia({ colorScheme: "dark" });
     await mobileLeader.locator('html[data-theme="dark"]').waitFor();
     await checkChristmasMenu(mobileLeader, "santa-small");
+    await checkMobileLanguages(mobileLeader);
     await leaderMenu.locator(".signout-nav").scrollIntoViewIfNeeded();
     assert.ok(await leaderMenu.locator(".signout-nav").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
     await mobileLeader.context().close();
