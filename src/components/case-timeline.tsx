@@ -7,6 +7,8 @@ export type CaseTimelineEvent = {
   eventType: string;
   createdAt: string;
   actorName?: string | null;
+  actorUserId?: string | null;
+  shortPickLineId?: string | null;
   assigneeName?: string | null;
   details?: Record<string, unknown> | null;
   completionCode?: string | null;
@@ -68,6 +70,9 @@ export function checkCompletedDetail(event: CaseTimelineEvent, tr: Translator): 
 const ASSIGNMENT_TYPES = new Set(["CHECK_ASSIGNED", "CHECK_REASSIGNED", "CHECK_CLAIMED", "RETRIEVAL_ASSIGNED", "RESPONSIBILITY_CHANGED", "CASE_REOPENED", "CASE_REPAIRED", "CHECK_REQUESTED", "CASE_CREATED"]);
 
 export function timelineLabelFor(event: CaseTimelineEvent, tr: Translator): string {
+  if (event.eventType === "RETRIEVAL_FAILED" && typeof event.details?.retrievalLocation === "string") {
+    return `${tr("event_RETRIEVAL_FAILED")} · ${event.details.retrievalLocation}`;
+  }
   if (event.eventType === "RETRIEVAL_ASSIGNED" && event.details?.responsibleUserId === null) {
     return tr("event_RETRIEVAL_UNASSIGNED");
   }
@@ -95,15 +100,14 @@ export function CaseTimeline({
   className?: string;
 }) {
   const rows = [
-    ...events
-      .filter((event) => event.eventType !== "CASE_MESSAGE_ADDED")
-      .map((event) => ({
-        id: event.id,
-        createdAt: event.createdAt,
-        who: event.actorName || tr("systemActor"),
-        text: timelineLabelFor(event, tr),
-        kind: "event" as const,
-      })),
+    ...events.map((event) => ({
+      id: event.id,
+      createdAt: event.createdAt,
+      who: event.actorName || tr("systemActor"),
+      text: timelineLabelFor(event, tr),
+      kind: "event" as const,
+      event,
+    })),
     ...messages.map((message) => ({
       id: message.id,
       createdAt: message.createdAt,
@@ -112,17 +116,41 @@ export function CaseTimeline({
       kind: "message" as const,
     })),
   ].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  type Row = typeof rows[number];
+  const groups: { first: Row; repeats: Row[] }[] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    const previous = last?.first.kind === "event" ? last.first.event : null;
+    const event = row.kind === "event" ? row.event : null;
+    if (last && previous?.eventType === "RETRIEVAL_FAILED" && event?.eventType === "RETRIEVAL_FAILED"
+      && event.shortPickLineId && event.shortPickLineId === previous.shortPickLineId
+      && event.actorUserId && event.actorUserId === previous.actorUserId
+      && event.details?.retrievalLocation === previous.details?.retrievalLocation
+      && event.discoveredLocation === previous.discoveredLocation) {
+      last.repeats.push(row);
+    } else {
+      groups.push({ first: row, repeats: [] });
+    }
+  }
+  const renderRow = (entry: Row, repeats: Row[] = []) => (
+    <li key={entry.id} data-testid={entry.kind === "event" ? "timeline-event" : "timeline-message"}>
+      <time dateTime={entry.createdAt}>{formatDate(entry.createdAt)}</time>
+      <span className="timeline-row">
+        <strong data-testid="timeline-actor">{entry.who}</strong>
+        <span data-testid="timeline-text">{entry.text}</span>
+      </span>
+      {repeats.length > 0 && (
+        <details className="timeline-repeats">
+          <summary>{tr("timelinePickupReports", { count: String(repeats.length + 1) })}</summary>
+          <ol>{repeats.map(row => renderRow(row))}</ol>
+        </details>
+      )}
+    </li>
+  );
   return (
     <ol className={className} data-testid="case-shared-timeline">
-      {rows.map((entry) => (
-        <li key={entry.id} data-testid={entry.kind === "event" ? "timeline-event" : "timeline-message"}>
-          <time dateTime={entry.createdAt}>{formatDate(entry.createdAt)}</time>
-          <span className="timeline-row">
-            <strong data-testid="timeline-actor">{entry.who}</strong>
-            <span data-testid="timeline-text">{entry.text}</span>
-          </span>
-        </li>
-      ))}
+      {groups.map(({ first, repeats }) => first.kind === "event" && first.event.eventType === "CASE_MESSAGE_ADDED"
+        ? null : renderRow(first, repeats))}
     </ol>
   );
 }

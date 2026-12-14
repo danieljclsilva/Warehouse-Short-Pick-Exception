@@ -35,7 +35,7 @@ const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
   FOUND_AT_ORIGINAL: "badgeReadyToRetrieve",
   WAITING_RETRIEVAL: "badgeReadyToRetrieve",
   RETRIEVAL_PENDING: "badgeReadyToRetrieve",
-  RETRIEVAL_FAILED: "badgeRetryRetrieval",
+  RETRIEVAL_FAILED: "badgeRetrievalReported",
   RETRIEVAL_UNASSIGNED: "badgeRetrievalUnassigned",
   RETRIEVING: "badgeRetrievalInProgress",
   NOT_FOUND: "notFoundResult",
@@ -84,7 +84,7 @@ export function CaseStatusBadge({
   const retryable = ["FOUND", "FOUND_AT_ORIGINAL", "WAITING_RETRIEVAL", "RETRIEVAL_PENDING"].includes(code);
   const statusLabel = code === "OPEN" && kind === "case" ? "caseOpen" : STATUS_LABEL_KEYS[code];
   const labelKey = retrievalFailed && retryable && !DONE_STATUSES[code]
-    ? "badgeRetryRetrieval"
+    ? "badgeRetrievalReported"
     : statusLabel ?? GROUP_LABEL_KEYS[group];
   const label = tr(labelKey);
   const ariaKey: MessageKey = kind === "line" ? "timelineLineStatusLabel" : "timelineCaseStatusLabel";

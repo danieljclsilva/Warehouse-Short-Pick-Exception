@@ -19,6 +19,7 @@ describe("localized push payloads", () => {
     const pairs: Array<[string, MessageKey]> = [
       ["CHECK_RESOLVED_EXTERNALLY", "notificationCheckResolvedExternally"],
       ["ORDER_STAGED", "notificationOrderStaged"],
+      ["RETRIEVAL_FAILED", "notificationRetrievalFailed"],
     ];
     for (const locale of ["en", "nl", "pl", "es"] as const) {
       const { messages } = getMessages(locale);

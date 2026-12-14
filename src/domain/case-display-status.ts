@@ -11,6 +11,9 @@
  * separate and are untouched.
  */
 
+/** Who received an in-app alert for the most recent failed pickup. */
+export type RetrievalAlert = "TEAM_LEADER" | "TEAM" | null;
+
 export type CaseAggregateStatus =
   | "CLOSED"
   | "RETRIEVAL_FAILED"

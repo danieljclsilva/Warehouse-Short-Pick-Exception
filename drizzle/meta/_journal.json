@@ -162,6 +162,13 @@
       "when": 1791831536132,
       "tag": "0022_management_analytics_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797271100117,
+      "tag": "0023_retrieval_failure_alert",
+      "breakpoints": true
     }
   ]
 }

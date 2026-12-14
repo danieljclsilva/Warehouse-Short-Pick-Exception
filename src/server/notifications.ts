@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { configurationVersions, notificationPreferenceKeyEnum, notificationPreferences, notifications, orderCases, pushOutbox, pushSubscriptions, shortPickLines, users } from "@/db/schema";
+import { caseEvents, configurationVersions, notificationPreferenceKeyEnum, notificationPreferences, notifications, orderCases, pushOutbox, pushSubscriptions, shortPickLines, users } from "@/db/schema";
+import type { RetrievalAlert } from "@/domain/case-display-status";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { CaseApiError } from "@/server/cases";
@@ -70,6 +71,49 @@ export async function insertResponsibilityNotification(tx: DbOperations, input: 
   if (!recipient) return null;
   return insertNotification(tx, input);
 }
+
+/** Operational follow-up, independent of optional monitoring preferences. */
+export async function notifyRetrievalFailure(tx: DbOperations, record: typeof orderCases.$inferSelect,
+  line: typeof shortPickLines.$inferSelect, actor: AuthContext["user"]): Promise<RetrievalAlert> {
+  const recipients = await tx.select({ id: users.id, role: users.role, permissions: users.permissions })
+    .from(users).where(and(eq(users.status, "ACTIVE"), ne(users.id, actor.id), or(
+      inArray(users.role, ["TEAM_LEADER", "ASSISTANT"]),
+      record.currentCaseResponsibleUserId
+        ? and(eq(users.role, "TROUBLESHOOTER"), eq(users.id, record.currentCaseResponsibleUserId))
+        : undefined,
+    )));
+  let alert: RetrievalAlert = null;
+  for (const recipient of recipients) {
+    if (!recipient.permissions.includes("VIEW_ALL_OPEN_CASES")
+      && !(recipient.role === "TROUBLESHOOTER" && recipient.permissions.includes("VIEW_OWN_CASES"))) continue;
+    const saved = await insertNotification(tx, {
+      type: "RETRIEVAL_FAILED", recipientUserId: recipient.id, caseId: record.id, shortPickLineId: line.id,
+      dedupeKey: `RETRIEVAL_FAILED:${line.id}:${line.version + 1}`,
+      payload: { orderNumber: record.orderNumber, sku: line.sku, quantity: line.missingQuantity,
+        retrievalLocation: line.discoveredLocation ?? line.originalLocation, actorName: actor.displayName },
+    });
+    if (saved) alert = recipient.role === "TEAM_LEADER" ? "TEAM_LEADER" : (alert ?? "TEAM");
+  }
+  return alert;
+}
+
+// Use the original receipt even after roles change or the timeline is paged.
+// Historical failures predate these alerts and must never trigger a new one.
+export async function latestRetrievalAlerts(db: Pick<ReturnType<typeof getDb>, "selectDistinctOn">, caseId: string, lineIds: string[]) {
+  const alerts = new Map<string, RetrievalAlert>();
+  if (!lineIds.length) return alerts;
+  const rows = await db.selectDistinctOn([caseEvents.shortPickLineId], {
+    lineId: caseEvents.shortPickLineId, details: caseEvents.details,
+  }).from(caseEvents).where(and(eq(caseEvents.caseId, caseId), eq(caseEvents.eventType, "RETRIEVAL_FAILED"),
+    inArray(caseEvents.shortPickLineId, lineIds)))
+    .orderBy(caseEvents.shortPickLineId, desc(caseEvents.createdAt), desc(caseEvents.id));
+  for (const { lineId, details } of rows) {
+    const alert = details.retrievalAlert;
+    if (lineId && (alert === "TEAM_LEADER" || alert === "TEAM")) alerts.set(lineId, alert);
+  }
+  return alerts;
+}
+
 export type InformationalNotificationType = Extract<NotificationType, "ORDER_STAGED" | "CHECK_RESOLVED_EXTERNALLY">;
 
 export async function insertInformationalNotification(tx: DbOperations, input: Omit<NotificationInput, "type"> & {

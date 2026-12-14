@@ -16,7 +16,7 @@ import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/compon
 import { SharedCaseLineCard, SharedInlineLocationForm } from "@/components/case-line-card";
 import { CaseStatusBadge } from "@/components/case-status-badge";
 import { aggregateCaseDisplayStatus } from "@/domain/case-display-status";
-import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
+import { RetrievalCard, removePickup, retrievalReportKey, withSavedRetrieval, type RetrievalItem, type RetrievalPage, type SavedRetrieval } from "@/components/retrieval-card";
 
 type Check = {
   id: string;
@@ -70,7 +70,7 @@ type Props = {
 
 async function readJson(response: Response) {
   return (await response.json().catch(() => ({}))) as {
-    code?: string; checks?: Check[]; items?: Check[]; retrievals?: RetrievalItem[]; case?: CaseDetail;
+    code?: string; checks?: Check[]; items?: Check[]; retrievals?: RetrievalItem[]; retrieval?: SavedRetrieval; case?: CaseDetail;
     nextCursor?: string | null; total?: number; page?: number; pageSize?: number; totalPages?: number;
   };
 }
@@ -130,11 +130,11 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   const [available, setAvailable] = useState<Check[]>([]);
   const [mine, setMine] = useState<Check[]>([]);
   const [active, setActive] = useState<Check[]>([]);
-  const [retrievals, setRetrievals] = useState<RetrievalItem[]>([]);
   const [availableMeta, setAvailableMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
   const [mineMeta, setMineMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
   const [activeMeta, setActiveMeta] = useState<{ total: number; nextCursor: string | null }>({ total: 0, nextCursor: null });
-  const [retrievalMeta, setRetrievalMeta] = useState({ total: 0, page: 1, pageSize: 20, totalPages: 1 });
+  const [retrievalMeta, setRetrievalMeta] = useState<RetrievalPage>({ retrievals: [], total: 0, page: 1, pageSize: 20, totalPages: 1 });
+  const { retrievals } = retrievalMeta;
   const [detailTimelinePages, setDetailTimelinePages] = useState<Record<string, number>>({});
   const detailTimelineRef = useRef(detailTimelinePages);
   const [cursorStacks, setCursorStacks] = useState<{ available: Array<string | null>; mine: Array<string | null>; active: Array<string | null> }>({ available: [null], mine: [null], active: [null] });
@@ -175,6 +175,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   const retrievalPageRef = useRef(retrievalMeta.page);
   useEffect(() => { retrievalPageRef.current = retrievalMeta.page; }, [retrievalMeta.page]);
   const requests = useRef({ available: 0, mine: 0, active: 0, retrievals: 0 });
+  const retrievalRevision = useRef(0);
   const loadSection = useCallback(async function readSection(scope: "available" | "mine" | "active", page: number): Promise<void> {
     const request = ++requests.current[scope];
     const history = cursorStacksRef.current[scope];
@@ -208,8 +209,8 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
     if (!response.ok) throw new Error(tr("checkActionFailed"));
     if (request !== requests.current.retrievals) return;
     if (nextPage > 1 && !body.retrievals?.length) return readRetrievals(1);
-    setRetrievals(body.retrievals || []);
     setRetrievalMeta({
+      retrievals: body.retrievals ?? [],
       total: typeof body.total === "number" ? body.total : (body.retrievals || []).length,
       page: typeof body.page === "number" && body.page >= 1 ? body.page : nextPage,
       pageSize: typeof body.pageSize === "number" && body.pageSize >= 1 ? body.pageSize : 20,
@@ -241,6 +242,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
   const refreshLiveData = useCallback(async () => {
     if (!await load()) throw new Error("refresh failed");
     if (detail) {
+      const revision = retrievalRevision.current;
       const timelinePage = detailTimelineRef.current[detail.id] ?? 1;
       const response = await fetch(`/api/cases/${encodeURIComponent(detail.id)}?page=${timelinePage}&pageSize=50`, { cache: "no-store" });
       if (response.status === 403) {
@@ -248,6 +250,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
         return;
       }
       const body = await readJson(response);
+      if (revision !== retrievalRevision.current) return;
       if (!response.ok || !body.case) throw new Error("refresh failed");
       const updated = withReplenishmentProjection(body.case);
       setDetail(current => current?.id === detail.id && (current.eventsPagination?.page ?? 1) === timelinePage ? mergeTimeline(current, updated) : current);
@@ -308,7 +311,16 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
         setError(tr(data.code === "CHECK_CAPACITY_REACHED" ? "checkCapacityReached" : "checkActionFailed"));
         return false;
       }
-      setNotice(tr("checkActionSaved"));
+      const saved = data.retrieval;
+      if (saved) {
+        retrievalRevision.current++;
+        requests.current.retrievals++;
+        setRetrievalMeta(current => removePickup(current, saved.lineId));
+        setDetail(current => current && withSavedRetrieval(current, saved));
+        setNotice(tr(saved.retrievalState === "FAILED" ? retrievalReportKey(saved.retrievalAlert) : "event_RETRIEVAL_CONFIRMED"));
+      } else {
+        setNotice(tr("checkActionSaved"));
+      }
       setCompletionTaskId("");
       setDiscoveredLocation("");
       setResultMessage("");

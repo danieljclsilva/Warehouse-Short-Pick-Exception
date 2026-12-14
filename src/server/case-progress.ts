@@ -5,7 +5,7 @@ import { auditLog, caseEvents, checkTasks, configurationVersions, orderCases, sh
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { CaseApiError, hasCurrentCaseResponsibility, isRecordedCaseParticipant } from "@/server/cases";
-import { insertInformationalNotification, insertResponsibilityNotification } from "@/server/notifications";
+import { insertInformationalNotification, insertResponsibilityNotification, latestRetrievalAlerts, notifyRetrievalFailure } from "@/server/notifications";
 import { paginationMeta, paginationOffset, paginationQuerySchema } from "@/server/pagination";
 import { getConfigurationVersion, normalizeConfigurationValues } from "@/server/configuration";
 import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
@@ -38,7 +38,7 @@ export async function listMyRetrievals(auth: AuthContext, options: { page?: numb
   if (!hasAuthPermission(auth, "CONFIRM_RETRIEVAL")) throw new CaseApiError("CASE_ACCESS_DENIED", "Cannot view retrievals", 403);
   const parsed = retrievalListQuerySchema.parse({ page: options.page ?? 1, pageSize: options.pageSize ?? 20 });
   const where = and(eq(shortPickLines.retrievalResponsibleUserId, auth.user.id),
-    inArray(shortPickLines.retrievalState, ["PENDING", "IN_PROGRESS", "FAILED"]),
+    inArray(shortPickLines.retrievalState, ["PENDING", "IN_PROGRESS"]),
     ne(shortPickLines.state, "RESOLVED"), ne(shortPickLines.state, "CANCELLED"),
     sql`(${shortPickLines.state} = 'FOUND' OR ${shortPickLines.replenishmentState} = 'COMPLETED')`,
     sql`${orderCases.phase} <> 'CLOSED'`);
@@ -283,8 +283,18 @@ export async function confirmRetrieval(auth: AuthContext, caseId: string, lineId
     assertRetrievalPending(line);
     const override = hasAuthPermission(auth, "RETRIEVE_FOR_OTHER_PICKER") && hasAuthPermission(auth, "VIEW_ALL_OPEN_CASES");
     if (line.retrievalResponsibleUserId !== auth.user.id && !override) throw new CaseApiError("CASE_ACCESS_DENIED", "Retrieval belongs to another worker", 403);
-    const now = new Date();
     const replenished = line.replenishmentState === "COMPLETED";
+    // Both rows are locked and the caller is authorized. A replay of this
+    // attempt must not bump versions or append another timeline/audit entry.
+    const outcome = {
+      caseId, lineId, retrievalState: result, lineState: result === "RETRIEVED" ? "RESOLVED" : line.state,
+      replenished, nextAction: result === "RETRIEVED" ? "CLOSE_CASE_WHEN_READY" : "WAIT",
+    };
+    if (result === "FAILED" && line.retrievalState === "FAILED") {
+      const alerts = await latestRetrievalAlerts(tx, caseId, [lineId]);
+      return { ...outcome, retrievalAlert: alerts.get(lineId) ?? null, reconciledCheckTaskIds: [] };
+    }
+    const now = new Date();
     if (result === "RETRIEVED") {
       await tx.update(shortPickLines).set({
         state: "RESOLVED", retrievalState: "RETRIEVED", retrievedByUserId: auth.user.id,
@@ -325,13 +335,12 @@ export async function confirmRetrieval(auth: AuthContext, caseId: string, lineId
       }
     }
     const eventType = result === "RETRIEVED" ? "RETRIEVAL_CONFIRMED" : "RETRIEVAL_FAILED";
+    const retrievalAlert = result === "FAILED" ? await notifyRetrievalFailure(tx, record, line, auth.user) : null;
     await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType,
-      details: { discoveredLocation: line.discoveredLocation, retrievalLocation: line.discoveredLocation ?? line.originalLocation,
+      details: { retrievalAlert, discoveredLocation: line.discoveredLocation, retrievalLocation: line.discoveredLocation ?? line.originalLocation,
         replenished, reconciledCheckTaskIds: reconciled.map((task) => task.id), casePhase: record.phase } });
-    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: eventType, details: { caseId, lineId, replenished } });
-    return { caseId, lineId, retrievalState: result, lineState: result === "RETRIEVED" ? "RESOLVED" : replenished ? line.state : "FOUND",
-      replenished, reconciledCheckTaskIds: reconciled.map((task) => task.id),
-      nextAction: result === "RETRIEVED" ? "CLOSE_CASE_WHEN_READY" : "RETRY_RETRIEVAL" };
+    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: eventType, details: { caseId, lineId, replenished, retrievalAlert } });
+    return { ...outcome, retrievalAlert, reconciledCheckTaskIds: reconciled.map((task) => task.id) };
   });
 }
 

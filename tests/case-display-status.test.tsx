@@ -245,13 +245,13 @@ describe("case and line status badges (SSR)", () => {
     }
   });
 
-  it("renders the localized retry label in the waiting group in all four languages", () => {
+  it("renders the localized reported problem label in the waiting group in all four languages", () => {
     for (const locale of supportedLocales) {
       const tr = trFor(locale);
       const html = renderToString(
         createElement(CaseStatusBadge, { status: "FOUND_AT_ORIGINAL", retrievalState: "FAILED", tr }),
       );
-      expect(html).toContain(tr("badgeRetryRetrieval"));
+      expect(html).toContain(tr("badgeRetrievalReported"));
       expect(html).toContain("case-status-waiting");
       expect(html).toContain("status-badge-case-waiting");
       expect(html).not.toContain(tr("badgeReadyToRetrieve"));
@@ -267,6 +267,6 @@ describe("case and line status badges (SSR)", () => {
       createElement(CaseStatusBadge, { status: "RESOLVED", retrievalState: "FAILED", tr }),
     );
     expect(resolved).toContain(tr("badgeResolved"));
-    expect(resolved).not.toContain(tr("badgeRetryRetrieval"));
+    expect(resolved).not.toContain(tr("badgeRetrievalReported"));
   });
 });

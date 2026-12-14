@@ -367,6 +367,8 @@ button { color: inherit; }
 .case-shared-timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .case-shared-timeline li { display: grid; gap: 3px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .case-shared-timeline time { color: var(--muted); font-size: 11px; }
+.timeline-repeats summary { padding-block: 10px; cursor: pointer; color: var(--green); font-size: 13px; font-weight: 650; }
+.timeline-repeats ol { margin: 0; padding-inline-start: 16px; border-inline-start: 2px solid var(--line); }
 .case-shared-timeline li > span.timeline-row, .check-detail-timeline li > span.timeline-row { display: grid; gap: 4px; }
 .case-shared-timeline li > span.timeline-row > span, .check-detail-timeline li > span.timeline-row > span { display: block; white-space: pre-wrap; }
 .case-message-form { display: grid; gap: 10px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -439,6 +441,15 @@ button { color: inherit; }
 .shared-case-line-product > strong { overflow-wrap: anywhere; }
 .shared-case-line-heading > .case-status-badge { flex: 0 1 auto; justify-self: end; text-align: right; }
 .shared-case-line-sku { color: var(--ink-soft); font-size: 13px; }
+.retrieval-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.retrieval-line .shared-case-line-heading { flex-wrap: wrap; gap: 6px; }
+.retrieval-line .shared-case-line-product { flex-basis: 210px; font-size: 18px; }
+.retrieval-line .shared-case-line-sku { font-size: 15px; font-weight: 650; }
+.retrieval-line :is(p, .responsible-badge) { margin: 0; }
+.retrieval-details { font-size: 13px; color: var(--ink-soft); }
+.retrieval-details summary { padding-block: 10px; cursor: pointer; font-weight: 650; }
+.retrieval-details p { padding-bottom: 6px; }
+.retrieval-report { padding: 12px; border-left: 3px solid var(--green); background: var(--green-wash); color: var(--green); font-size: 14px; line-height: 1.5; }
 .check-detail-timeline { display: grid; gap: 0; margin: 0; padding-left: 20px; }
 .check-detail-timeline li { display: grid; gap: 3px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .check-detail-timeline li > span { display: block; }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -12,6 +12,8 @@ import { POST as claimRoute } from "../src/app/api/checks/[id]/claim/route";
 import { POST as stageRoute } from "../src/app/api/cases/[id]/stage/route";
 import { POST as responsibilityRoute } from "../src/app/api/cases/[id]/responsibility/route";
 import { POST as discoveredLocationRoute } from "../src/app/api/cases/[id]/lines/[lineId]/discovered-location/route";
+import { POST as retrieveRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieve/route";
+import { GET as caseRoute } from "../src/app/api/cases/[id]/route";
 import { GET as notificationsRoute } from "../src/app/api/notifications/route";
 import { POST as completeCheckRoute } from "../src/app/api/checks/[id]/complete/route";
 import { GET as getConfigurationRoute, PATCH as patchConfigurationRoute } from "../src/app/api/admin/configuration/route";
@@ -40,6 +42,7 @@ describeDatabase("Workflow informational staging and external-resolution alerts"
   let checkerId = "";
   let checkerCookie = "";
   let resolverId = "";
+  let leaderId = "";
   let leaderCookie = "";
   let finderId = "";
   let finderCookie = "";
@@ -99,7 +102,7 @@ describeDatabase("Workflow informational staging and external-resolution alerts"
     const finder = await makeUser("TEAM_LEADER", "finder");
     const unrelatedPicker = await makeUser("PICKER", "unrelated");
     pickerId = picker.id; checkerId = checker.id; resolverId = resolver.id;
-    finderId = finder.id; unrelatedPickerId = unrelatedPicker.id;
+    finderId = finder.id; leaderId = leader.id; unrelatedPickerId = unrelatedPicker.id;
     pickerCookie = await sessionCookie(picker.id);
     checkerCookie = await sessionCookie(checker.id);
     leaderCookie = await sessionCookie(leader.id);
@@ -136,6 +139,59 @@ describeDatabase("Workflow informational staging and external-resolution alerts"
       await db.delete(users).where(inArray(users.id, userIds));
     }
     await closeDb();
+  });
+
+  it("alerts authorized leads, assistants and the assigned troubleshooter once, with device push and a durable receipt", async () => {
+    const item = await makeCase("110");
+    const assistant = await makeUser("ASSISTANT", "assistant");
+    await makeUser("TEAM_LEADER", "no-case-access", []);
+    const disabled = await makeUser("ASSISTANT", "disabled");
+    await getDb().update(users).set({ status: "DISABLED" }).where(eq(users.id, disabled.id));
+    const id = item.caseId;
+    const lineId = item.lineId;
+    const path = `/api/cases/${id}/lines/${lineId}`;
+    const params = Promise.resolve({ id, lineId });
+    expect((await responsibilityRoute(request(`/api/cases/${id}/responsibility`, "POST",
+      { userId: resolverId }, leaderCookie), { params })).status).toBe(200);
+    expect((await discoveredLocationRoute(request(path + "/discovered-location", "POST",
+      { location: "09.WI.6" }, finderCookie), { params })).status).toBe(201);
+    const [device] = await getDb().insert(pushSubscriptions).values({
+      userId: assistant.id, endpoint: `https://fcm.googleapis.com/fcm/send/${suffix}-assistant`, p256dh: "A".repeat(87), auth: "B".repeat(22),
+    }).returning();
+    subscriptionIds.push(device!.id);
+    vi.stubEnv("PUSH_PUBLIC_KEY", "public-test-placeholder");
+    vi.stubEnv("PUSH_PRIVATE_KEY", "private-test-placeholder");
+    vi.stubEnv("PUSH_SUBJECT", "mailto:test@example.invalid");
+    try {
+      const report = () => retrieveRoute(request(path + "/retrieve", "POST", { result: "FAILED" }, pickerCookie), { params });
+      expect((await report()).status).toBe(200);
+      expect((await report()).status).toBe(200);
+      const alerts = await getDb().select().from(notifications).where(and(eq(notifications.shortPickLineId, lineId),
+        eq(notifications.type, "RETRIEVAL_FAILED"), inArray(notifications.recipientUserId, userIds)));
+      expect(alerts.map(row => row.recipientUserId).sort()).toEqual([leaderId, finderId, resolverId, assistant.id].sort());
+      const alert = alerts.find(row => row.recipientUserId === assistant.id)!;
+      expect(alert.payload).toMatchObject({ sku: "SKU-WI-110", retrievalLocation: "09.WI.6", actorName: "picker" });
+      expect(await getDb().select().from(pushOutbox).where(eq(pushOutbox.notificationId, alert.id))).toHaveLength(1);
+      const detail = await caseRoute(request(`/api/cases/${id}?page=1&pageSize=1`, "GET", undefined, pickerCookie), { params });
+      expect(await detail.json()).toMatchObject({ case: { lines: [{ retrievalAlert: "TEAM_LEADER" }] } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves historical failures untouched on replay and never claims an alert was sent", async () => {
+    const { caseId: id, lineId } = await makeCase("111");
+    await getDb().update(shortPickLines).set({ state: "FOUND", retrievalState: "FAILED",
+      retrievalResponsibleUserId: pickerId }).where(eq(shortPickLines.id, lineId));
+    await getDb().insert(caseEvents).values([1, 2].map(() => ({
+      caseId: id, shortPickLineId: lineId, eventType: "RETRIEVAL_FAILED", actorUserId: pickerId,
+    })));
+    const result = await retrieveRoute(request(`/api/cases/${id}/lines/${lineId}/retrieve`, "POST",
+      { result: "FAILED" }, pickerCookie), { params: Promise.resolve({ id, lineId }) });
+    expect(await result.json()).toMatchObject({ retrieval: { retrievalAlert: null } });
+    expect(await eventsFor(id, "RETRIEVAL_FAILED")).toHaveLength(2);
+    expect(await getDb().select().from(notifications).where(and(eq(notifications.caseId, id),
+      eq(notifications.type, "RETRIEVAL_FAILED")))).toHaveLength(0);
   });
 
   it("stages once for a previous checker plus explicit resolver, excluding the actor and unrelated picker", async () => {

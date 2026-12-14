@@ -117,6 +117,7 @@ describe("workflow projection corrections (pure projectLines)", () => {
       [task({ id: "00000000-0000-4000-8000-000000000036", shortPickLineId: baseLine.id, status: "COMPLETED", completedAt: new Date(), completionCode: "FOUND_AT_ORIGINAL" })],
     )[0]!;
     expect(failed.displayStatus).toBe("RETRIEVAL_FAILED");
+    expect(failed.nextActionCode).toBe("WAIT");
 
     const original = project(
       [{ ...baseLine, state: "FOUND", retrievalState: "PENDING", retrievalResponsibleUserId: baseLine.reportedByUserId }],
@@ -144,7 +145,7 @@ describe("workflow projection corrections (pure projectLines)", () => {
         [{ ...baseLine, state: "OPEN", replenishmentState: "COMPLETED", retrievalState, retrievalResponsibleUserId: retriever }],
         [task({ id: "00000000-0000-4000-8000-000000000043", shortPickLineId: baseLine.id, status: "AVAILABLE" })],
       )[0]!;
-      expect(pending.nextActionCode).toBe("RETRIEVE");
+      expect(pending.nextActionCode).toBe(retrievalState === "FAILED" ? "WAIT" : "RETRIEVE");
       expect(pending.blockingReasonCode).toBe("AWAITING_RETRIEVAL");
       expect(pending.actionOwnerUserId).toBe(retriever);
     }

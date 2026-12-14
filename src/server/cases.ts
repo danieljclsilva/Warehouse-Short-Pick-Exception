@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { auditLog, caseEvents, caseMessages, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
-import { insertMonitoringNotifications } from "@/server/notifications";
+import { insertMonitoringNotifications, latestRetrievalAlerts } from "@/server/notifications";
 import { getCurrentConfiguration, normalizeConfigurationValues } from "@/server/configuration";
 import { elapsedWorkingMinutes, workingHoursFromConfiguration } from "@/domain/working-hours";
 import { paginationMeta, paginationOffset, paginationQuerySchema } from "@/server/pagination";
@@ -97,6 +97,9 @@ function nextActionForLine(line: ShortPickLineRow, phase: "PICKING" | "STAGED" |
   if (line.retrievalResponsibleUserId === null && hasPendingRetrievalObligation(line)) {
     return { nextActionCode: "ASSIGN_RETRIEVAL", nextActionParams: { lineId: line.id, requiredPermission: "ASSIGN_TROUBLESHOOTER" }, actionOwnerUserId: null, blockingReasonCode: "RETRIEVAL_UNASSIGNED" };
   }
+  if (line.retrievalState === "FAILED" && hasPendingRetrievalObligation(line)) {
+    return { nextActionCode: "WAIT", nextActionParams: { lineId: line.id }, actionOwnerUserId: line.retrievalResponsibleUserId, blockingReasonCode: "AWAITING_RETRIEVAL" };
+  }
   // A materialized completed-replenishment obligation outranks check/replenishment hints.
   // A COMPLETED marker without a materialized retrieval obligation has no pickup to
   // promise: it waits on the named replenishment retriever (tracked backfill covers
@@ -182,13 +185,14 @@ export const caseTimelineQuerySchema = paginationQuerySchema;
 
 export type CaseTimelinePage = { page?: number; pageSize?: number };
 
-async function readCase(db: Pick<ReturnType<typeof getDb>, "select">, caseId: string, includeMessages: boolean, timeline: CaseTimelinePage = {}) {
+async function readCase(db: Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn">, caseId: string, includeMessages: boolean, timeline: CaseTimelinePage = {}) {
   const [record] = await db.select().from(orderCases).where(eq(orderCases.id, caseId)).limit(1);
   if (!record) return null;
   const [versionRow] = await db.select().from(configurationVersions).where(eq(configurationVersions.id, record.configurationVersionId)).limit(1);
   const configuration = normalizeConfigurationValues(versionRow?.values);
   const workingHours = workingHoursFromConfiguration(configuration);
   const lines = await db.select().from(shortPickLines).where(eq(shortPickLines.caseId, caseId)).orderBy(shortPickLines.createdAt, shortPickLines.id);
+  const alerts = await latestRetrievalAlerts(db, caseId, lines.filter(line => line.retrievalState === "FAILED").map(line => line.id));
   const checks = lines.length ? await db.select().from(checkTasks).where(inArray(checkTasks.shortPickLineId, lines.map((line) => line.id))).orderBy(checkTasks.createdAt, checkTasks.id) : [];
   const timelineParsed = caseTimelineQuerySchema.parse({ page: timeline.page ?? 1, pageSize: timeline.pageSize ?? 50 });
   const timelineWhere = eq(caseEvents.caseId, caseId);
@@ -254,6 +258,7 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select">, caseId: st
     responsibleIdentifier: record.currentCaseResponsibleUserId ? identifiers.get(record.currentCaseResponsibleUserId) ?? null : null,
     missingCount: unresolvedLines.reduce((total, line) => total + line.missingQuantity, 0), checkingCount, currentIssue,
     lines: lines.map((line) => ({ ...line, location: line.originalLocation, quantity: line.missingQuantity,
+      retrievalAlert: alerts.get(line.id) ?? null,
       retrievalResponsibleName: line.retrievalResponsibleUserId ? names.get(line.retrievalResponsibleUserId) ?? null : null,
       responsibleName: line.currentResponsibleUserId ? (names.get(line.currentResponsibleUserId) ?? null) : null,
       reporterName: names.get(line.reportedByUserId) ?? null, reporterIdentifier: identifiers.get(line.reportedByUserId) ?? null })),
