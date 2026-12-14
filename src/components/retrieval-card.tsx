@@ -1,6 +1,36 @@
 "use client";
 
+import type { RetrievalAlert } from "@/domain/case-display-status";
+import type { MessageKey } from "@/i18n/messages";
 import type { SharedTranslator } from "@/components/case-line-card";
+import type { PageMeta } from "@/components/pagination-controls";
+
+export type SavedRetrieval = {
+  caseId: string;
+  lineId: string;
+  retrievalState: "FAILED" | "RETRIEVED";
+  lineState: string;
+  retrievalAlert: RetrievalAlert;
+};
+
+export function retrievalReportKey(alert?: RetrievalAlert): MessageKey {
+  if (alert === "TEAM_LEADER") return "retrievalLeaderNotified";
+  if (alert === "TEAM") return "retrievalTeamNotified";
+  return "retrievalReportSaved";
+}
+
+// Apply the committed response even if the subsequent case refresh fails.
+export function withSavedRetrieval<T extends { id: string; lines: { id: string }[]; lineProjections?: { lineId: string }[] }>(record: T, saved: SavedRetrieval): T {
+  if (record.id !== saved.caseId) return record;
+  const displayStatus = saved.retrievalState === "FAILED" ? "RETRIEVAL_FAILED" : "RETRIEVED";
+  return {
+    ...record,
+    lines: record.lines.map(line => line.id !== saved.lineId ? line : {
+      ...line, state: saved.lineState, retrievalState: saved.retrievalState, retrievalAlert: saved.retrievalAlert, displayStatus,
+    }),
+    lineProjections: record.lineProjections?.map(entry => entry.lineId === saved.lineId ? { ...entry, displayStatus } : entry),
+  };
+}
 
 export type RetrievalItem = {
   caseId: string;
@@ -15,6 +45,15 @@ export type RetrievalItem = {
   retrievalState: string;
 };
 
+export type RetrievalPage = PageMeta & { retrievals: RetrievalItem[] };
+
+export function removePickup(page: RetrievalPage, lineId: string): RetrievalPage {
+  const retrievals = page.retrievals.filter(item => item.lineId !== lineId);
+  if (retrievals.length === page.retrievals.length) return page;
+  const total = page.total - 1;
+  return { ...page, retrievals, total, totalPages: Math.max(1, Math.ceil(total / page.pageSize)) };
+}
+
 export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
   item: RetrievalItem;
   tr: SharedTranslator;
@@ -22,11 +61,12 @@ export function RetrievalCard({ item, tr, busy, onOpenCase, onRetrieve }: {
   onOpenCase: () => void;
   onRetrieve: (result: "RETRIEVED" | "FAILED") => void;
 }) {
+  if (item.retrievalState === "FAILED") return null;
   return (
     <article className="check-card">
       <div className="check-card-head">
         <strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong>
-        <span>{tr(item.retrievalState === "FAILED" ? "retrievalFailed" : "retrievalPending")}</span>
+        <span>{tr("retrievalPending")}</span>
       </div>
       <p className="check-card-item">
         <strong><span className="work-card-identifier">{tr("collectFrom", { location: item.retrievalLocation })}</span></strong>

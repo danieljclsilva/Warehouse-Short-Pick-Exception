@@ -592,9 +592,12 @@ export async function repairCase(auth: AuthContext, caseId: string, input: z.inf
       if (!line) throw new CaseApiError("CASE_NOT_FOUND", "Line not found", 404);
       const [target] = await tx.select().from(users).where(and(eq(users.id, input.userId), eq(users.status, "ACTIVE"))).limit(1);
       if (!target || !target.permissions.includes("CONFIRM_RETRIEVAL")) throw new CaseApiError("CASE_ACCESS_DENIED", "Assignee cannot confirm retrieval", 400);
-      const before = { retrievalResponsibleUserId: line.retrievalResponsibleUserId };
-      await tx.update(shortPickLines).set({ retrievalResponsibleUserId: target.id, currentResponsibleUserId: target.id, updatedAt: now, version: sql`${shortPickLines.version} + 1` }).where(eq(shortPickLines.id, line.id));
-      await recordEvent({ command: input.command, reason: input.reason, before, after: { retrievalResponsibleUserId: target.id } }, line.id);
+      const before = { retrievalResponsibleUserId: line.retrievalResponsibleUserId, retrievalState: line.retrievalState };
+      const after = { retrievalResponsibleUserId: target.id, retrievalState:
+        line.retrievalState === "FAILED" && target.id !== line.retrievalResponsibleUserId && hasPendingRetrievalObligation(line)
+          ? "PENDING" as const : line.retrievalState };
+      await tx.update(shortPickLines).set({ ...after, currentResponsibleUserId: target.id, updatedAt: now, version: sql`${shortPickLines.version} + 1` }).where(eq(shortPickLines.id, line.id));
+      await recordEvent({ command: input.command, reason: input.reason, before, after }, line.id);
       await insertResponsibilityNotification(tx, { recipientUserId: target.id, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED", caseId, shortPickLineId: line.id, payload: { orderNumber: record.orderNumber, repair: true } });
       return { caseId, lineId: line.id, command: input.command, retrievalResponsibleUserId: target.id };
     }

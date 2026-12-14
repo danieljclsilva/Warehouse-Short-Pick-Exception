@@ -293,10 +293,10 @@ describeDatabase("Replenishment obligations and retrieval against PostgreSQL", (
     expect(liveTask).toMatchObject({ status: "AVAILABLE", completionCode: null });
     const failedEvents = await getDb().select().from(caseEvents).where(eq(caseEvents.caseId, item.caseId));
     expect(failedEvents.some((event) => event.eventType === "CHECK_COMPLETED")).toBe(false);
-    // Retrieval queue still carries the failed obligation.
+    // The failed obligation stays on the case but leaves the active queue.
     const queue = await retrievalsRoute(request("/api/retrievals", "GET", undefined, pickerCookie));
     expect(queue.status).toBe(200);
-    expect(retrievalQueueBody.parse(await queue.json()).retrievals.some((entry) => entry.lineId === item.lineId)).toBe(true);
+    expect(retrievalQueueBody.parse(await queue.json()).retrievals.some((entry) => entry.lineId === item.lineId)).toBe(false);
     // Success reconciles the outstanding check task nonconclusively and resolves the line.
     expect((await retrieveRoute(request(`/api/cases/${item.caseId}/lines/${item.lineId}/retrieve`, "POST",
       { result: "RETRIEVED" }, pickerCookie),

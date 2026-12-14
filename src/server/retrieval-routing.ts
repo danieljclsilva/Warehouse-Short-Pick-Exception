@@ -280,18 +280,21 @@ export async function rerouteCaseRetrievals(tx: RetrievalTx, args: RerouteArgs):
       results.push({ lineId: line.id, previousOwnerId: line.retrievalResponsibleUserId, ownerId, changed: false });
       continue;
     }
+    // A different worker getting a pickup notification needs an active card.
+    const retrievalState = ownerId ? "PENDING" : line.retrievalState;
     await tx.update(shortPickLines).set({
+      retrievalState,
       retrievalResponsibleUserId: ownerId, currentResponsibleUserId: ownerId,
       updatedAt: now, version: sql`${shortPickLines.version} + 1`,
     }).where(eq(shortPickLines.id, line.id));
     const eventType = retrievalAssignmentEventType(ownerId);
     await tx.insert(caseEvents).values({
       caseId: args.caseRecord.id, shortPickLineId: line.id, actorUserId: args.actorUserId, eventType,
-      details: { responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, casePhase: args.caseRecord.phase, source: args.reason },
+      details: { responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, casePhase: args.caseRecord.phase, source: args.reason, previousRetrievalState: line.retrievalState, retrievalState },
     });
     await tx.insert(auditLog).values({
       actorUserId: args.actorUserId, action: eventType,
-      details: { caseId: args.caseRecord.id, lineId: line.id, responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, reason: args.reason },
+      details: { caseId: args.caseRecord.id, lineId: line.id, responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId, reason: args.reason, previousRetrievalState: line.retrievalState, retrievalState },
     });
     if (ownerId) {
       const physicalLocation: unknown = args.caseRecord.physicalLocation;

@@ -145,6 +145,7 @@ const pushTitleKeys: Record<string, MessageKey> = {
   CASE_RESOLVED: "notificationCaseResolved",
   CHECK_RESOLVED_EXTERNALLY: "notificationCheckResolvedExternally",
   ORDER_STAGED: "notificationOrderStaged",
+  RETRIEVAL_FAILED: "notificationRetrievalFailed",
   PROFILE_PHOTO_APPROVAL_REQUIRED: "notificationPhotoApprovalRequired",
 };
 

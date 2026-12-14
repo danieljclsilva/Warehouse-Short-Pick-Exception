@@ -26,6 +26,26 @@ const event = (overrides: Record<string, unknown> = {}) => ({
 const messages = [{ id: "message-1", message: "looking into it", authorName: "Troubleshooter", createdAt: "2026-09-28T10:05:00.000Z" }];
 
 describe("timeline completion-code rendering", () => {
+  it.each(supportedLocales)("groups only consecutive failures for the same worker, line and pickup point (%s)", (locale) => {
+    const tr = trFor(locale);
+    const failed = (n: number, overrides = {}) => event({
+      id: String(n), eventType: "RETRIEVAL_FAILED", shortPickLineId: "line-a", actorUserId: "worker",
+      details: { retrievalLocation: "01.AA.1" }, createdAt: `2026-09-28T10:0${n}:00.000Z`, ...overrides,
+    });
+    const html = renderToString(createElement(CaseTimeline, {
+      tr, formatDate: value => value, messages,
+      events: [failed(1), failed(2), failed(3), failed(4, { actorUserId: "other" }),
+        failed(6, { actorUserId: "other" }), failed(7), failed(8, { shortPickLineId: "line-b" }),
+        failed(9, { shortPickLineId: "line-b", details: { retrievalLocation: "02.BB.2" } })],
+    }));
+    expect(html.match(/<details/g)).toHaveLength(1);
+    expect(html).toContain(tr("timelinePickupReports", { count: "3" }));
+    expect(html.match(/data-testid="timeline-event"/g)).toHaveLength(8);
+    expect(html.match(/data-testid="timeline-message"/g)).toHaveLength(1);
+    expect(html).toContain("02.BB.2");
+    expect(html.slice(html.indexOf("<details"), html.indexOf("</details>"))).toContain("10:03:00");
+  });
+
   it("renders FOUND_AT_ORIGINAL distinctly from FOUND with location context", () => {
     const tr = trFor("en");
     const atOriginal = checkCompletedDetail(event({ completionCode: "FOUND_AT_ORIGINAL", originalLocation: "01.AA.1" }), tr);

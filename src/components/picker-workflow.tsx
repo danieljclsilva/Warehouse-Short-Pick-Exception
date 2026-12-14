@@ -12,10 +12,9 @@ import { CaseDetailView, CaseSummaryCard, formatCaseElapsedTime } from "@/compon
 import { ErrorLogPrompt, ErrorLogReminderStrip, type ErrorLogPromptEntry } from "@/components/error-log-reminders";
 import { SharedCaseLineCard } from "@/components/case-line-card";
 import { PaginationControls, type PageMeta } from "@/components/pagination-controls";
-import { RetrievalCard, type RetrievalItem } from "@/components/retrieval-card";
+import { RetrievalCard, removePickup, retrievalReportKey, withSavedRetrieval, type RetrievalPage, type SavedRetrieval } from "@/components/retrieval-card";
 import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
-type RetrievalPage = PageMeta & { retrievals: RetrievalItem[] };
 type ShortPickLine = { id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation?: string | null; retrievalState?: string; retrievalResponsibleUserId?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null };
 type OrderCase = {
   id: string;
@@ -169,6 +168,7 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   const [retrievalLoadFailed, setRetrievalLoadFailed] = useState(false);
   const requestedRetrievalPage = useRef(1);
   const retrievalRequest = useRef(0);
+  const retrievalRevision = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const errorAlert = useRef<HTMLParagraphElement>(null);
@@ -238,9 +238,11 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
   useLiveRefresh(() => loadOpenCaseTabs(true), 5_000, canViewOwnCases);
   const refreshLiveData = useCallback(async () => {
     if (activeCaseId) {
+      const revision = retrievalRevision.current;
       const timelinePage = timelinePages[activeCaseId] ?? 1;
       const response = await fetch(`/api/cases/${encodeURIComponent(activeCaseId)}?page=${timelinePage}&pageSize=50`, { credentials: "same-origin", cache: "no-store" });
       const body = await readBody(response);
+      if (revision !== retrievalRevision.current) return;
       if (!response.ok || !body.case) throw new Error(tr("caseLoadError"));
       const updated = withReplenishmentFolded(body.case);
       setSelection(current => current?.kind === "existing" && current.record.id === activeCaseId
@@ -357,13 +359,12 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
     try {
       const response = await fetch(`/api/cases/${caseId}/lines/${lineId}/retrieve`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ result }) });
       if (!response.ok) throw new Error(tr("caseActionFailed"));
-      setRetrievalPage((current) => current && {
-        ...current,
-        retrievals: result === "RETRIEVED"
-          ? current.retrievals.filter((item) => item.lineId !== lineId)
-          : current.retrievals.map((item) => item.lineId === lineId ? { ...item, retrievalState: result } : item),
-      });
-      setActionNotice(tr(result === "RETRIEVED" ? "event_RETRIEVAL_CONFIRMED" : "event_RETRIEVAL_FAILED"));
+      const { retrieval } = await response.json() as { retrieval: SavedRetrieval };
+      retrievalRevision.current++;
+      setSelection(current => current?.kind === "existing"
+        ? { ...current, record: withSavedRetrieval(current.record, retrieval) } : current);
+      setRetrievalPage(current => current && removePickup(current, lineId));
+      setActionNotice(tr(result === "RETRIEVED" ? "event_RETRIEVAL_CONFIRMED" : retrievalReportKey(retrieval.retrievalAlert)));
       await Promise.allSettled([refreshRetrievals(), activeCaseId === caseId ? refreshLiveData() : Promise.resolve()]);
     } catch (cause) {
       setError(tr(cause instanceof TypeError ? "submissionUnconfirmed" : "caseActionFailed"));

@@ -53,7 +53,7 @@ describe("workflow forms corrections", () => {
     expect(denied).not.toContain(tr("replenishmentAction"));
   });
 
-  it("completed replenishment obligation on a non-FOUND line still shows retry/retrieve when granted", () => {
+  it("acknowledges failure once and keeps later confirmation behind a disclosure", () => {
     const tr = trFor("en");
     const html = renderToString(
       createElement(SharedCaseLineCard, {
@@ -65,9 +65,28 @@ describe("workflow forms corrections", () => {
         actions: idleActions({ canRetrieve: true }),
       }),
     );
-    expect(html).toContain("Collect from 01.AA.1");
-    expect(html).toContain("Could not retrieve");
-    expect(html).toContain("Confirm retrieved");
+    expect(html).not.toContain("Collect from");
+    expect(html).not.toContain("Could not retrieve");
+    expect(html).toContain(tr("retrievalReportSaved"));
+    expect(html).toContain(`<summary>${tr("retrievalCollectedLater")}</summary>`);
+    expect(html).toMatch(/<details class="retrieval-details"><summary>Collected it later\?<\/summary><button[^>]*>Confirm retrieved<\/button><\/details>/);
+  });
+
+  it.each(supportedLocales)("shows a single pickup instruction and keeps free text in details (%s)", (locale) => {
+    const tr = trFor(locale);
+    for (const discoveredLocation of [null, "09.AA.1"]) {
+      const html = renderToString(createElement(SharedCaseLineCard, {
+        tr, caseId: "case-1", casePhase: "PICKING",
+        line: line({ retrievalState: "PENDING", replenishmentState: "COMPLETED", discoveredLocation, replenishmentNote: "SHELF-3" }),
+        projections: new Map(), actions: idleActions({ canRetrieve: true }),
+      }));
+      const visible = html.replace(/<details[^>]*>.*?<\/details>/g, "");
+      expect(visible).toContain(tr("collectFrom", { location: discoveredLocation ?? "01.AA.1" }));
+      expect(visible.match(/\d{2}\.AA\.1/g)).toEqual([discoveredLocation ?? "01.AA.1"]);
+      expect(visible).not.toContain("SHELF-3");
+      expect(html).toContain("SHELF-3");
+      expect(visible).toContain(tr("reportRetrievalFailed"));
+    }
   });
 
   it("keeps the discovered collection point distinct from the staged destination", () => {

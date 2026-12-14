@@ -159,7 +159,7 @@ describeDatabase("Retrieval routing convergence (F3/F4/F9) against PostgreSQL", 
     }
   });
 
-  it("lists the current location for the assigned picker and supports confirming a retry from the queue", async () => {
+  it("removes a failed pickup once, even with concurrent taps, and allows a later confirmation", async () => {
     await setConfig({ CHECKER_RETRIEVAL_DURING_PICKING_ENABLED: false });
     const item = await makeCase("26");
     const original = await makeCase("27");
@@ -177,8 +177,34 @@ describeDatabase("Retrieval routing convergence (F3/F4/F9) against PostgreSQL", 
     const confirm = (result: "FAILED" | "RETRIEVED", cookie: string) =>
       confirmRetrievalRoute(request(`${path}/retrieve`, "POST", { result }, cookie), { params });
     expect((await confirm("RETRIEVED", checkerCookie)).status).toBe(403);
+    const before = await lineFor(item.lineId);
+    const reports = await Promise.all([confirm("FAILED", pickerCookie), confirm("FAILED", pickerCookie)]);
+    for (const response of reports) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ retrieval: { retrievalState: "FAILED", nextAction: "WAIT", retrievalAlert: "TEAM_LEADER" } });
+    }
+    expect((await confirm("FAILED", checkerCookie)).status).toBe(403);
     expect((await confirm("FAILED", pickerCookie)).status).toBe(200);
-    expect(await retrieveList(pickerCookie)).toContainEqual(expect.objectContaining({ lineId: item.lineId, retrievalLocation: "09.RR.7", retrievalState: "FAILED" }));
+    expect(await lineFor(item.lineId)).toMatchObject({ state: "FOUND", retrievalState: "FAILED", version: before.version + 1 });
+    const failedEvents = () => getDb().select().from(caseEvents).where(and(
+      eq(caseEvents.shortPickLineId, item.lineId), eq(caseEvents.eventType, "RETRIEVAL_FAILED")));
+    expect(await failedEvents()).toHaveLength(1);
+    const alerts = () => getDb().select().from(notifications).where(and(eq(notifications.shortPickLineId, item.lineId),
+      eq(notifications.type, "RETRIEVAL_FAILED"), eq(notifications.recipientUserId, leaderId)));
+    expect(await alerts()).toHaveLength(1);
+    const audits = await getDb().select().from(auditLog).where(and(
+      eq(auditLog.actorUserId, pickerId), eq(auditLog.action, "RETRIEVAL_FAILED")));
+    expect(audits.filter(row => row.details?.lineId === item.lineId)).toHaveLength(1);
+    const queue = await retrieveList(pickerCookie);
+    expect(queue).not.toContainEqual(expect.objectContaining({ lineId: item.lineId }));
+    expect(queue).toContainEqual(expect.objectContaining({ lineId: original.lineId }));
+
+    // A fresh location starts a new attempt, even for the same worker.
+    expect((await discoveredLocationRoute(request(`${path}/discovered-location`, "POST", { location: "09.rr.8" }, checkerCookie), { params })).status).toBe(201);
+    expect(await retrieveList(pickerCookie)).toContainEqual(expect.objectContaining({ lineId: item.lineId, retrievalLocation: "09.RR.8", retrievalState: "PENDING" }));
+    expect((await confirm("FAILED", pickerCookie)).status).toBe(200);
+    expect(await failedEvents()).toHaveLength(2);
+    expect((await alerts()).map(row => row.payload.retrievalLocation).sort()).toEqual(["09.RR.7", "09.RR.8"]);
     expect((await confirm("RETRIEVED", pickerCookie)).status).toBe(200);
     expect(await retrieveList(pickerCookie)).not.toContainEqual(expect.objectContaining({ lineId: item.lineId }));
   });

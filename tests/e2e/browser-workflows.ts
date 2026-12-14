@@ -242,6 +242,98 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
       assert.equal(Date.parse(current.toExclusive) - Date.parse(current.from), days * 86400000);
     }
     await snapshot(ops, "reports");
+    const mobile = await login(picker, true);
+    const pickup = await create(mobile, "341154");
+    const lineId = (await (await mobile.request.get("/api/cases/" + pickup.id)).json()).case.lines[0].id;
+    const linePath = `/api/cases/${pickup.id}/lines/${lineId}`;
+    const replenish = await ops.request.post(linePath + "/replenishment", {
+      data: { state: "COMPLETED", note: "Reserve shelf B-12", retrieverUserId: picker.userId },
+    });
+    assert.equal(replenish.status(), 201);
+    await mobile.locator(".mobile-menu-button").click();
+    const pickerMenu = mobile.locator(".sidebar-open");
+    await pickerMenu.locator(".language-field select").selectOption("nl");
+    await pickerMenu.getByText("Toewijzingen", { exact: true }).click();
+    await mobile.locator(".check-card").filter({ hasText: "341154" }).locator(".check-detail-button").click();
+    const line = mobile.locator('[data-line-id="' + lineId + '"]');
+    await line.getByText("Ophalen bij 03.AA.1").waitFor();
+    assert.equal((await line.innerText()).match(/03\.AA\.1/g)?.length, 1);
+    assert.ok(!((await line.innerText()).includes("B-12")));
+    await line.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await snapshot(mobile, "pickup-nl");
+    await line.locator("summary").click();
+    await line.getByText(/Reserve shelf B-12/).waitFor();
+    await mobile.locator(".mobile-menu-button").click();
+    await pickerMenu.locator(".language-field select").selectOption("en");
+    await pickerMenu.getByText("My work", { exact: true }).click();
+    await mobile.emulateMedia({ colorScheme: "dark" });
+    await mobile.locator('html[data-theme="dark"]').waitFor();
+    const card = mobile.locator(".check-card").filter({ hasText: "341154" });
+    await card.getByRole("button", { name: "Could not retrieve" }).click();
+    const confirmation = "Your team leader has been notified. Continue picking.";
+    await mobile.locator(".check-notice").filter({ hasText: confirmation }).waitFor();
+    await card.waitFor({ state: "detached" });
+    await snapshot(mobile, "pickup-reported");
+    await mobile.reload();
+    await mobile.locator(".empty-pickups").waitFor();
+    await button(mobile, "341154").click();
+    await line.locator(".retrieval-report").filter({ hasText: confirmation }).waitFor();
+    assert.ok(!(await line.innerText()).includes("Collects"));
+    assert.equal(await button(mobile, "Could not retrieve").count(), 0);
+    assert.equal(await button(mobile, "Confirm retrieved").count(), 0);
+    await line.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await snapshot(mobile, "pickup-followup");
+
+    // Simulate older duplicate entries without writing fabricated history.
+    const historyUrl = "**/api/cases/" + pickup.id + "?*";
+    await mobile.route(historyUrl, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const failure = json.case.events.find((event: { eventType: string }) => event.eventType === "RETRIEVAL_FAILED");
+      for (let n = 1; n <= 2; n++) {
+        json.case.events.push({ ...failure, id: "legacy-" + n, createdAt: new Date(Date.parse(failure.createdAt) + n * 1000).toISOString() });
+      }
+      await route.fulfill({ response, json });
+    });
+    await mobile.goto("/?case=" + pickup.id);
+    const group = mobile.locator(".timeline-repeats");
+    const summary = group.getByText("3 reports of this pickup problem");
+    await summary.waitFor();
+    assert.equal(await group.locator("time:visible").count(), 0);
+    await summary.click();
+    assert.equal(await group.locator("time:visible").count(), 2);
+    if (output) await group.locator("..").screenshot({ path: output + "/pickup-history.png" });
+    await summary.click();
+    await mobile.unroute(historyUrl);
+
+    await ops.goto("/?section=notifications");
+    const alert = ops.locator("article").filter({ hasText: "Pickup failed. Check this order." }).filter({ hasText: "341154" });
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /03\.AA\.1/);
+    await alert.scrollIntoViewIfNeeded();
+    if (output) await alert.screenshot({ path: output + "/pickup-alert.png" });
+    await alert.getByRole("button", { name: "Open", exact: true }).click();
+    await ops.locator(`#case-drawer-detail [data-line-id="${lineId}"]`).getByText("Pickup problem reported").waitFor();
+
+    const discovery = await ops.request.post(linePath + "/discovered-location", { data: { location: "07.BB.2" } });
+    assert.equal(discovery.status(), 201);
+    await card.getByText("Collect from 07.BB.2").waitFor();
+    const desktop = await login(picker);
+    await desktop.locator("nav").getByText("Assignments", { exact: true }).click();
+    await desktop.locator(".check-card").filter({ hasText: "341154" }).locator(".check-detail-button").click();
+    const assigned = desktop.locator('[data-line-id="' + lineId + '"]');
+    await assigned.getByText("Collect from 07.BB.2").waitFor();
+    assert.doesNotMatch(await assigned.innerText(), /03\.AA\.1|B-12/);
+    await assigned.getByRole("button", { name: "Could not retrieve" }).click();
+    await assigned.locator(".retrieval-report").filter({ hasText: confirmation }).waitFor();
+    assert.equal(await assigned.getByRole("button", { name: "Could not retrieve" }).count(), 0);
+    await desktop.locator(".case-back-button").click();
+    await desktop.locator(".empty-pickups").waitFor();
+    await card.waitFor({ state: "detached" });
+    await line.getByText("Collected it later?").click();
+    await button(mobile, "Confirm retrieved").click();
+    await line.getByText("Retrieved", { exact: true }).waitFor();
+    console.log("[browser] single pickup location, failed pickup removal, reload and later confirmation passed");
     assert.deepEqual(errors, []);
     console.log("[browser] timeline, reports and console checks passed");
   } finally { await browser.close(); }

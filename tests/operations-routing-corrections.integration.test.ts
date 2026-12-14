@@ -135,7 +135,7 @@ describeDatabase("Operations routing corrections against PostgreSQL", () => {
       { params: Promise.resolve({ id: item.caseId }) });
     expect(transfer.status).toBe(200);
     expect((await lineFor(item.lineId)).retrievalResponsibleUserId).toBe(resolverBId);
-    expect((await lineFor(second.lineId)).retrievalResponsibleUserId).toBe(resolverBId);
+    expect(await lineFor(second.lineId)).toMatchObject({ retrievalResponsibleUserId: resolverBId, retrievalState: "PENDING" });
     expect((await lineFor(terminal.lineId)).retrievalResponsibleUserId).toBeNull();
     const alerts = await getDb().select().from(notifications).where(and(
       eq(notifications.recipientUserId, resolverBId), eq(notifications.type, "RESPONSIBILITY_RETRIEVAL_ASSIGNED"),

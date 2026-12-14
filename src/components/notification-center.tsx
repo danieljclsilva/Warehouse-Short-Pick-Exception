@@ -134,6 +134,7 @@ function notificationTitleKey(type: string): MessageKey {
     CASE_RESOLVED: "notificationCaseResolved",
     CHECK_RESOLVED_EXTERNALLY: "notificationCheckResolvedExternally",
     ORDER_STAGED: "notificationOrderStaged",
+    RETRIEVAL_FAILED: "notificationRetrievalFailed",
     PROFILE_PHOTO_APPROVAL_REQUIRED: "notificationPhotoApprovalRequired",
     PHOTO_APPROVAL_REQUIRED: "notificationPhotoApprovalRequired",
   };
@@ -484,6 +485,7 @@ export function NotificationCenter({ sound, tr, locale, canManagePreferences, on
     const detailParts = [
       payloadText(payload, "orderNumber", "order_number"),
       payloadText(payload, "retrievalLocation", "discoveredLocation", "discovered_location", "location", "originalLocation"),
+      notification.type === "RETRIEVAL_FAILED" ? payloadText(payload, "sku") : "",
       payloadText(payload, "actorName", "actor_name", "responsibleName", "responsible_name"),
       isPhotoApproval ? payloadText(payload, "photoOwnerDisplayName", "photoOwnerName", "displayName") : "",
     ].filter(Boolean);
