@@ -1,4 +1,4 @@
-import { normalizeWarehouseLocation } from "@/domain/warehouse-location";
+import { normalizeWarehouseLocation, resolveRetrievalLocation } from "@/domain/warehouse-location";
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -258,7 +258,7 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select" | "selectDis
     responsibleIdentifier: record.currentCaseResponsibleUserId ? identifiers.get(record.currentCaseResponsibleUserId) ?? null : null,
     missingCount: unresolvedLines.reduce((total, line) => total + line.missingQuantity, 0), checkingCount, currentIssue,
     lines: lines.map((line) => ({ ...line, location: line.originalLocation, quantity: line.missingQuantity,
-      retrievalAlert: alerts.get(line.id) ?? null,
+      retrievalLocation: resolveRetrievalLocation(line), retrievalAlert: alerts.get(line.id) ?? null,
       retrievalResponsibleName: line.retrievalResponsibleUserId ? names.get(line.retrievalResponsibleUserId) ?? null : null,
       responsibleName: line.currentResponsibleUserId ? (names.get(line.currentResponsibleUserId) ?? null) : null,
       reporterName: names.get(line.reportedByUserId) ?? null, reporterIdentifier: identifiers.get(line.reportedByUserId) ?? null })),

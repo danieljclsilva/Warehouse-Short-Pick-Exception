@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { caseEvents, configurationVersions, notificationPreferenceKeyEnum, notificationPreferences, notifications, orderCases, pushOutbox, pushSubscriptions, shortPickLines, users } from "@/db/schema";
 import type { RetrievalAlert } from "@/domain/case-display-status";
+import { resolveRetrievalLocation } from "@/domain/warehouse-location";
 import type { AuthContext } from "@/server/auth";
 import { hasAuthPermission } from "@/server/auth";
 import { CaseApiError } from "@/server/cases";
@@ -90,7 +91,7 @@ export async function notifyRetrievalFailure(tx: DbOperations, record: typeof or
       type: "RETRIEVAL_FAILED", recipientUserId: recipient.id, caseId: record.id, shortPickLineId: line.id,
       dedupeKey: `RETRIEVAL_FAILED:${line.id}:${line.version + 1}`,
       payload: { orderNumber: record.orderNumber, sku: line.sku, quantity: line.missingQuantity,
-        retrievalLocation: line.discoveredLocation ?? line.originalLocation, actorName: actor.displayName },
+        retrievalLocation: resolveRetrievalLocation(line), actorName: actor.displayName },
     });
     if (saved) alert = recipient.role === "TEAM_LEADER" ? "TEAM_LEADER" : (alert ?? "TEAM");
   }

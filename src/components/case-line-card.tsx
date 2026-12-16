@@ -17,6 +17,7 @@ export type SharedCaseLine = {
   quantity: number;
   state: string;
   discoveredLocation?: string | null;
+  retrievalLocation?: string;
   retrievalState?: string | null;
   retrievalAlert?: RetrievalAlert;
   replenishmentState?: string | null;
@@ -88,7 +89,7 @@ export function SharedCaseLineCard({
   const retrievalPending = !isClosed && actions.canRetrieve
     && hasPendingRetrievalObligation({ state: line.state, retrievalState: retrieval, replenishmentState: replenishment });
   const reported = retrievalPending && retrieval === "FAILED";
-  const pickup = line.discoveredLocation ?? line.location;
+  const pickup = line.retrievalLocation ?? line.discoveredLocation ?? line.location;
   const dropOff = casePhase === "STAGED" && deliveryLocation
     ? <p className="retrieval-instructions">{tr("retrievalDropOff", { location: deliveryLocation })}</p> : null;
   const showWriter = actions.canRecordReplenishment && !isTerminal;
@@ -112,7 +113,7 @@ export function SharedCaseLineCard({
         <details className="retrieval-details" key={pickup}>
           <summary>{tr("retrievalDetails")}</summary>
           {reported && line.retrievalResponsibleName && <p>{tr("lineRetriever")}: {line.retrievalResponsibleName}</p>}
-          {(reported || line.discoveredLocation) && <p>{tr("lineOriginalLocation")}: {line.location}</p>}
+          {(reported || pickup !== line.location) && <p>{tr("lineOriginalLocation")}: {line.location}</p>}
           {reported && line.discoveredLocation && <p>{tr("lineKnownNewLocation")}: {line.discoveredLocation}</p>}
           {replenishmentNote && <p>{tr("replenishmentNoteLabel")}: {replenishmentNote}</p>}
         </details>
