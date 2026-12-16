@@ -609,7 +609,11 @@ export async function repairCase(auth: AuthContext, caseId: string, input: z.inf
       const after = input.discoveredLocation === null
         ? { originalLocation: line.originalLocation, discoveredLocation: null }
         : { originalLocation: input.location, discoveredLocation: input.discoveredLocation ?? line.discoveredLocation };
-      await tx.update(shortPickLines).set({ originalLocation: after.originalLocation, discoveredLocation: after.discoveredLocation, updatedAt: now, version: sql`${shortPickLines.version} + 1` }).where(eq(shortPickLines.id, line.id));
+      await tx.update(shortPickLines).set({
+        ...after,
+        discoveredAt: input.discoveredLocation === undefined ? line.discoveredAt : after.discoveredLocation ? now : null,
+        updatedAt: now, version: sql`${shortPickLines.version} + 1`,
+      }).where(eq(shortPickLines.id, line.id));
       await recordEvent({ command: input.command, reason: input.reason, before, after }, line.id);
       return { caseId, lineId: line.id, command: input.command, before, after };
     }

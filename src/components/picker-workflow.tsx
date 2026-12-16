@@ -15,7 +15,7 @@ import { PaginationControls, type PageMeta } from "@/components/pagination-contr
 import { RetrievalCard, removePickup, retrievalReportKey, withSavedRetrieval, type RetrievalPage, type SavedRetrieval } from "@/components/retrieval-card";
 import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
 
-type ShortPickLine = { id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation?: string | null; retrievalState?: string; retrievalResponsibleUserId?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null };
+type ShortPickLine = { id: string; location: string; sku: string; quantity: number; state: string; displayStatus?: string | null; discoveredLocation?: string | null; retrievalLocation?: string; retrievalState?: string; retrievalResponsibleUserId?: string | null; replenishmentState?: string | null; replenishmentNote?: string | null };
 type OrderCase = {
   id: string;
   orderNumber: string;

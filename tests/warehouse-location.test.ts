@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLocationInput, normalizeWarehouseLocation, suggestWarehouseLocations } from "@/domain/warehouse-location";
+import { formatLocationInput, normalizeWarehouseLocation, resolveRetrievalLocation, suggestWarehouseLocations } from "@/domain/warehouse-location";
 import { addLineSchema } from "@/server/cases";
 import { completeCheckSchema, discoveredLocationSchema } from "@/server/checks";
 import { manualCaseSchema, repairCaseSchema } from "@/server/operations";
@@ -34,5 +34,37 @@ describe("assisted warehouse locations", () => {
     expect(completeCheckSchema.parse({ code: "FOUND", discoveredLocation: location }).discoveredLocation).toBe("03.AA.1");
     expect(discoveredLocationSchema.parse({ location }).location).toBe("03.AA.1");
     expect(repairCaseSchema.parse({ command: "CORRECT_LOCATION", reason: "typing correction", location }).location).toBe("03.AA.1");
+  });
+});
+
+describe("retrieval locations", () => {
+  const withReplenishment = {
+    originalLocation: "16.CC.2",
+    discoveredLocation: null,
+    discoveredAt: null,
+    replenishmentState: "COMPLETED",
+    replenishmentNote: "NLVW/Pick/H.B/C Endcap - 4",
+    replenishmentAt: new Date("2026-01-15T11:00:00Z"),
+  };
+
+  it.each(["NLVW/Pick/H.B/C Endcap - 4", "H.A/BACKWALL1.01", "06.BB.1"])(
+    "uses the location written in a completed replenishment note: %s", (note) => {
+      expect(resolveRetrievalLocation({ ...withReplenishment, replenishmentNote: note })).toBe(note);
+    },
+  );
+
+  it("uses the most recent recorded pickup instruction", () => {
+    const earlier = new Date("2026-01-15T10:00:00Z");
+    const later = new Date("2026-01-15T12:00:00Z");
+    const knownLocation = { ...withReplenishment, discoveredLocation: "06.BB.1" };
+    expect(resolveRetrievalLocation({ ...knownLocation, discoveredAt: earlier })).toBe(withReplenishment.replenishmentNote);
+    expect(resolveRetrievalLocation({ ...knownLocation, discoveredAt: later })).toBe("06.BB.1");
+    expect(resolveRetrievalLocation({ ...withReplenishment, discoveredAt: later })).toBe("16.CC.2");
+  });
+
+  it("keeps the existing pickup location for waiting, blank, and descriptive notes", () => {
+    expect(resolveRetrievalLocation({ ...withReplenishment, replenishmentState: "WAITING" })).toBe("16.CC.2");
+    expect(resolveRetrievalLocation({ ...withReplenishment, replenishmentNote: " " })).toBe("16.CC.2");
+    expect(resolveRetrievalLocation({ ...withReplenishment, replenishmentNote: "Reserve shelf moved from 06.BB.1", discoveredLocation: "07.BB.2" })).toBe("07.BB.2");
   });
 });
