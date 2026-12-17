@@ -1,13 +1,38 @@
 /** Normalize only recognizable location formats; legacy names remain usable. */
 export function normalizeWarehouseLocation(raw: string): string {
   const value = raw.trim().toUpperCase();
+  return recognizedWarehouseLocation(value) ?? value;
+}
+
+function recognizedWarehouseLocation(value: string): string | null {
   const rack = value.match(/^(\d{1,2})[.\s/-]*([A-Z]{2})[.\s/-]*(\d)$/);
   if (rack) return `${rack[1]!.padStart(2, "0")}.${rack[2]}.${rack[3]}`;
   const backwall = value.match(/^H[.\s/-]*([AB])[\s/]*BACK\s*WALL\s*(\d)[.\s/-]+(\d{1,2})$/);
   if (backwall) return `H.${backwall[1]}/BACKWALL${backwall[2]}.${backwall[3]!.padStart(2, "0")}`;
   const endcap = value.match(/^H[.\s/-]*([AB])[\s/]+(?:([A-Z])\s+)?END\s*CAP\s*-\s*(\d+)$/);
   if (endcap) return `H.${endcap[1]}/${endcap[2] ? `${endcap[2]} ` : ""}ENDCAP -${endcap[3]}`;
-  return value;
+  return null;
+}
+
+type RetrievalLocationSource = {
+  originalLocation: string;
+  discoveredLocation: string | null;
+  discoveredAt: Date | null;
+  replenishmentState: string;
+  replenishmentNote: string | null;
+  useReplenishmentNoteLocation: boolean;
+  replenishmentAt: Date | null;
+};
+
+export function resolveRetrievalLocation(line: RetrievalLocationSource): string {
+  const recordedLocation = line.discoveredLocation ?? line.originalLocation;
+  if (!line.useReplenishmentNoteLocation || line.replenishmentState !== "COMPLETED" || !line.replenishmentNote) return recordedLocation;
+  if (line.discoveredAt && line.replenishmentAt && line.discoveredAt > line.replenishmentAt) return recordedLocation;
+
+  // A note may be free text. Use only a complete bin address, with or without the warehouse path.
+  const note = line.replenishmentNote.trim();
+  const bin = note.replace(/^NLVW\s*\/\s*Pick\s*\/\s*/i, "");
+  return recognizedWarehouseLocation(bin.toUpperCase()) ? note : recordedLocation;
 }
 
 /** Safe formatting while typing: never fill in missing digits or change a legacy name. */

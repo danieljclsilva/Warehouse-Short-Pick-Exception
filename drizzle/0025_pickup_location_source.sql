@@ -1,0 +1,1 @@
+ALTER TABLE "short_pick_lines" ADD COLUMN "use_replenishment_note_location" boolean DEFAULT true NOT NULL;

@@ -19,6 +19,7 @@ export type SharedCaseLine = {
   quantity: number;
   state: string;
   discoveredLocation?: string | null;
+  retrievalLocation?: string;
   retrievalState?: string | null;
   retrievalAlert?: RetrievalAlert;
   replenishmentState?: string | null;
@@ -92,7 +93,7 @@ export function SharedCaseLineCard({
   const retrievalPending = !isClosed && actions.canRetrieve
     && hasPendingRetrievalObligation({ state: line.state, retrievalState: retrieval, replenishmentState: replenishment });
   const reported = retrievalPending && retrieval === "FAILED";
-  const pickup = line.discoveredLocation ?? line.location;
+  const pickup = line.retrievalLocation ?? line.discoveredLocation ?? line.location;
   const dropOff = casePhase === "STAGED" && deliveryLocation
     ? <p className="retrieval-instructions">{tr("retrievalDropOff", { location: deliveryLocation })}</p> : null;
   const waiting = replenishment === "WAITING" && !isTerminal;
@@ -118,7 +119,7 @@ export function SharedCaseLineCard({
         <details className="retrieval-details" key={pickup}>
           <summary>{tr("retrievalDetails")}</summary>
           {reported && line.retrievalResponsibleName && <p>{tr("lineRetriever")}: {line.retrievalResponsibleName}</p>}
-          {(reported || line.discoveredLocation) && <p>{tr("lineOriginalLocation")}: {line.location}</p>}
+          {(reported || pickup !== line.location) && <p>{tr("lineOriginalLocation")}: {line.location}</p>}
           {reported && line.discoveredLocation && <p>{tr("lineKnownNewLocation")}: {line.discoveredLocation}</p>}
           {replenishmentNote && <p>{tr("replenishmentNoteLabel")}: {replenishmentNote}</p>}
         </details>
@@ -126,7 +127,7 @@ export function SharedCaseLineCard({
       {showRetrievalNotRequired && !showWriter && !waiting && !isTerminal && retrieval === "NOT_REQUIRED" && casePhase !== "STAGED" ? <p className="retrieval-badge" data-state="NOT_REQUIRED">{tr("retrievalNotRequired")}</p> : null}
       {showWriter ? (
         <ReplenishmentForm key={line.version} tr={tr} caseId={caseId} lineId={line.id} sku={line.sku}
-          location={line.location} discoveredLocation={line.discoveredLocation} version={line.version}
+          location={line.location} discoveredLocation={line.discoveredLocation} pickupLocation={pickup} version={line.version}
           currentState={replenishment} canRecord={actions.canRecordReplenishment}
           canResolve={Boolean(actions.canResolveStock)} canReportLocation={actions.canReportLocation}
           onStockActionStart={actions.onStockActionStart} onSaved={actions.onSaved}>

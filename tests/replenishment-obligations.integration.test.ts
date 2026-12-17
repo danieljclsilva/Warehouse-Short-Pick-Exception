@@ -176,6 +176,21 @@ describeDatabase("Replenishment obligations and retrieval against PostgreSQL", (
       .toMatchObject({ retrievalLocation: "01.AA.1" });
   });
 
+  it.each([
+    ["56", { kind: "ORIGINAL" }, "01.AA.1"],
+    ["57", { kind: "DIFFERENT", location: "07bb2" }, "07.BB.2"],
+  ] as const)("keeps the selected pickup point over a conflicting location in the note (%s)", async (suffix, pickup, expected) => {
+    const item = await makeCase(suffix);
+    const action = lineActions(item);
+    const result = await action.replenish({ state: "COMPLETED", note: "NLVW/Pick/44.HB.5", pickup });
+    expect(result.status).toBe(201);
+    expect(replenishmentBody.parse(await result.json()).replenishment.retrievalLocation).toBe(expected);
+    const queue = await retrievalsRoute(request("/api/retrievals", "GET", undefined, pickerCookie));
+    expect(retrievalQueueBody.parse(await queue.json()).retrievals.find(row => row.lineId === item.lineId)?.retrievalLocation).toBe(expected);
+    expect((await action.alerts()).find(row => row.type === "RESPONSIBILITY_RETRIEVAL_ASSIGNED")?.payload)
+      .toMatchObject({ retrievalLocation: expected });
+  });
+
   it("recalculates automatic pickup after staging instead of silently assigning the waiting picker", async () => {
     const item = await makeCase("55");
     const action = lineActions(item);
@@ -355,10 +370,16 @@ describeDatabase("Replenishment obligations and retrieval against PostgreSQL", (
     expect((await stageRoute(request(`/api/cases/${item.caseId}/stage`, "POST", { confirmedPhysicalPlacement: true }, pickerCookie),
       { params: Promise.resolve({ id: item.caseId }) })).status).toBe(200);
     // STAGED accepts any eligible worker as an explicit manual assignment.
+    const pickupLocation = "NLVW/Pick/H.B/C Endcap - 4";
     const completed = await replenishmentRoute(request(`/api/cases/${item.caseId}/lines/${item.lineId}/replenishment`, "POST",
-      { state: "COMPLETED", retrieverUserId: troubleshooterId }, leaderCookie),
+      { state: "COMPLETED", retrieverUserId: troubleshooterId, note: pickupLocation }, leaderCookie),
       { params: Promise.resolve({ id: item.caseId, lineId: item.lineId }) });
     expect(completed.status).toBe(201);
+    expect(replenishmentBody.parse(await completed.json()).replenishment.retrievalLocation).toBe(pickupLocation);
+    const queue = await retrievalsRoute(request("/api/retrievals", "GET", undefined, troubleshooterCookie));
+    expect(queue.status).toBe(200);
+    expect(retrievalQueueBody.parse(await queue.json()).retrievals.find((entry) => entry.lineId === item.lineId))
+      .toMatchObject({ casePhase: "STAGED", originalLocation: "01.AA.1", retrievalLocation: pickupLocation });
     const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, item.lineId));
     expect(line).toMatchObject({ replenishmentState: "COMPLETED", retrievalResponsibleUserId: troubleshooterId, retrievalState: "PENDING" });
     const events = await getDb().select().from(caseEvents).where(eq(caseEvents.caseId, item.caseId));

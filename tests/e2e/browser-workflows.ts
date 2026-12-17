@@ -247,23 +247,29 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     const pickup = await create(mobile, "341154");
     const lineId = (await (await mobile.request.get("/api/cases/" + pickup.id)).json()).case.lines[0].id;
     const linePath = `/api/cases/${pickup.id}/lines/${lineId}`;
+    const pickupLocation = "NLVW/Pick/H.B/C Endcap - 4";
     const replenish = await ops.request.post(linePath + "/replenishment", {
-      data: { state: "COMPLETED", note: "Reserve shelf B-12", retrieverUserId: picker.userId },
+      data: { state: "COMPLETED", note: pickupLocation, retrieverUserId: picker.userId },
     });
     assert.equal(replenish.status(), 201);
     await mobile.locator(".mobile-menu-button").click();
     const pickerMenu = mobile.locator(".sidebar-open");
     await pickerMenu.locator(".language-field select").selectOption("nl");
     await pickerMenu.getByText("Toewijzingen", { exact: true }).click();
-    await mobile.locator(".check-card").filter({ hasText: "341154" }).locator(".check-detail-button").click();
+    const assignment = mobile.locator(".check-card").filter({ hasText: "341154" });
+    await assignment.getByText("Ophalen bij " + pickupLocation).waitFor();
+    assert.doesNotMatch(await assignment.innerText(), /03\.AA\.1/);
+    assert.ok(await assignment.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await assignment.scrollIntoViewIfNeeded();
+    await snapshot(mobile, "pickup-assignment");
+    await assignment.locator(".check-detail-button").click();
     const line = mobile.locator('[data-line-id="' + lineId + '"]');
-    await line.getByText("Ophalen bij 03.AA.1").waitFor();
-    assert.equal((await line.innerText()).match(/03\.AA\.1/g)?.length, 1);
-    assert.ok(!((await line.innerText()).includes("B-12")));
+    await line.getByText("Ophalen bij " + pickupLocation).waitFor();
+    assert.doesNotMatch(await line.innerText(), /03\.AA\.1/);
     await line.evaluate(el => el.scrollIntoView({ block: "center" }));
     await snapshot(mobile, "pickup-nl");
     await line.locator("summary").click();
-    await line.getByText(/Reserve shelf B-12/).waitFor();
+    await line.locator("details").getByText("03.AA.1", { exact: false }).waitFor();
     await mobile.locator(".mobile-menu-button").click();
     await pickerMenu.locator(".language-field select").selectOption("en");
     await pickerMenu.getByText("My work", { exact: true }).click();
@@ -310,7 +316,7 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     await ops.goto("/?section=notifications");
     const alert = ops.locator("article").filter({ hasText: "Pickup failed. Check this order." }).filter({ hasText: "341154" });
     await alert.waitFor();
-    assert.match(await alert.innerText(), /03\.AA\.1/);
+    await alert.getByText(pickupLocation, { exact: true }).waitFor();
     await alert.scrollIntoViewIfNeeded();
     if (output) await alert.screenshot({ path: output + "/pickup-alert.png" });
     await alert.getByRole("button", { name: "Open", exact: true }).click();
@@ -324,7 +330,7 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     await desktop.locator(".check-card").filter({ hasText: "341154" }).locator(".check-detail-button").click();
     const assigned = desktop.locator('[data-line-id="' + lineId + '"]');
     await assigned.getByText("Collect from 07.BB.2").waitFor();
-    assert.doesNotMatch(await assigned.innerText(), /03\.AA\.1|B-12/);
+    assert.doesNotMatch(await assigned.innerText(), /03\.AA\.1|Endcap/);
     await assigned.getByRole("button", { name: "Could not retrieve" }).click();
     await assigned.locator(".retrieval-report").filter({ hasText: confirmation }).waitFor();
     assert.equal(await assigned.getByRole("button", { name: "Could not retrieve" }).count(), 0);

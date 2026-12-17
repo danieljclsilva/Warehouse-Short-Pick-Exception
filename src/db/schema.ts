@@ -182,6 +182,7 @@ export const shortPickLines = pgTable("short_pick_lines", {
   retrievedAt: timestamp("retrieved_at", { withTimezone: true }),
   replenishmentState: text("replenishment_state").notNull().default("NONE"),
   replenishmentNote: text("replenishment_note"),
+  useReplenishmentNoteLocation: boolean("use_replenishment_note_location").notNull().default(true),
   replenishmentActorUserId: uuid("replenishment_actor_user_id").references(() => users.id),
   replenishmentAt: timestamp("replenishment_at", { withTimezone: true }),
   replenishmentRetrieverUserId: uuid("replenishment_retriever_user_id").references(() => users.id),

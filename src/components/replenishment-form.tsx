@@ -27,6 +27,7 @@ type Props = {
   sku: string;
   location: string;
   discoveredLocation?: string | null;
+  pickupLocation: string;
   version?: number;
   currentState: string;
   canRecord: boolean;
@@ -39,7 +40,7 @@ type Props = {
 
 type Action = "WAITING" | "COMPLETED" | "NO_STOCK";
 
-export function ReplenishmentForm({ tr, caseId, lineId, sku, location, discoveredLocation, version,
+export function ReplenishmentForm({ tr, caseId, lineId, sku, location, discoveredLocation, pickupLocation, version,
   currentState, canRecord, canResolve, canReportLocation, onStockActionStart, onSaved, children }: Props) {
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
@@ -157,7 +158,7 @@ export function ReplenishmentForm({ tr, caseId, lineId, sku, location, discovere
         {canResolve && <button type="button" className="secondary-button no-stock-action" disabled={busy} onClick={() => choose("NO_STOCK")}>{tr("noStockAction")}</button>}
       </div>
       {action === "NO_STOCK" && !busy && <ConfirmDialog title={tr("noStockConfirm")}
-        message={tr("noStockPrompt", { sku, location: discoveredLocation ?? location })} cancelLabel={tr("cancel")}
+        message={tr("noStockPrompt", { sku, location: pickupLocation })} cancelLabel={tr("cancel")}
         onCancel={() => choose(null)} onConfirm={() => void submit()} />}
       {alert}
     </>;
@@ -179,7 +180,7 @@ export function ReplenishmentForm({ tr, caseId, lineId, sku, location, discovere
               fieldLabel={tr("newLocation")} placeholder={tr("reportLocationPlaceholder")} />
           </label>}
           {sameLocation && <p role="alert" className="case-alert">{tr("pickupUseOriginal")}</p>}
-        </fieldset> : <strong>{tr("collectFrom", { location: discoveredLocation ?? location })}</strong>}
+        </fieldset> : <strong>{tr("collectFrom", { location: pickupLocation })}</strong>}
         <label className="form-field">
           <span>{tr("replenishmentRetrieverLabel")}</span>
           <select value={retrieverUserId} onChange={event => setRetrieverUserId(event.target.value)} disabled={busy || directoryLoading}>

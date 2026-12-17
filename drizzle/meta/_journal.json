@@ -176,6 +176,13 @@
       "when": 1797534925053,
       "tag": "0024_line_stock_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797536223984,
+      "tag": "0025_pickup_location_source",
+      "breakpoints": true
     }
   ]
 }

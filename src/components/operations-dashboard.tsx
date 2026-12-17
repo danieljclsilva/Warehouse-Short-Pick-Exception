@@ -38,6 +38,7 @@ type CaseLine = {
   retrievalState?: string;
   retrievalResponsibleName?: string | null;
   discoveredLocation?: string | null;
+  retrievalLocation?: string;
   replenishmentState?: string | null;
   replenishmentNote?: string | null;
   replenishmentActorName?: string | null;

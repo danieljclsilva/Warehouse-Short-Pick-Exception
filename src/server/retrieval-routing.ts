@@ -5,6 +5,7 @@ import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import type * as schema from "@/db/schema";
 import { auditLog, caseEvents, checkTasks, shortPickLines, users } from "@/db/schema";
 import { getConfigurationVersion } from "@/server/configuration";
+import { resolveRetrievalLocation } from "@/domain/warehouse-location";
 import { insertResponsibilityNotification } from "@/server/notifications";
 
 /**
@@ -298,12 +299,13 @@ export async function rerouteCaseRetrievals(tx: RetrievalTx, args: RerouteArgs):
     });
     if (ownerId) {
       const physicalLocation: unknown = args.caseRecord.physicalLocation;
+      const retrievalLocation = resolveRetrievalLocation(line);
       await insertResponsibilityNotification(tx, {
         recipientUserId: ownerId, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED",
         caseId: args.caseRecord.id, shortPickLineId: line.id,
         payload: { orderNumber: args.caseRecord.orderNumber, reassigned: true, casePhase: args.caseRecord.phase,
           discoveredLocation: line.discoveredLocation ?? null, originalLocation: line.originalLocation,
-          location: line.discoveredLocation ?? line.originalLocation,
+          retrievalLocation, location: retrievalLocation,
           ...(args.caseRecord.phase === "STAGED" && typeof physicalLocation === "string" && physicalLocation.length > 0 ? { physicalLocation } : {}) },
       });
     }

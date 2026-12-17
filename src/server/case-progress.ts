@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { canResolveNoStock } from "@/domain/permissions";
-import { normalizeWarehouseLocation } from "@/domain/warehouse-location";
+import { normalizeWarehouseLocation, resolveRetrievalLocation } from "@/domain/warehouse-location";
 import { getDb } from "@/db";
 import { auditLog, caseEvents, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
 import type { AuthContext } from "@/server/auth";
@@ -35,7 +35,7 @@ export const noStockSchema = z.strictObject({
 
 export const replenishmentSchema = z.strictObject({
   version: z.number().int().positive().optional(),
-  // Older clients omit pickup. Preserve the existing location for those requests.
+  // Older clients may supply a complete pickup address in the note.
   pickup: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ORIGINAL") }),
     z.strictObject({ kind: z.literal("DIFFERENT"), location: z.string().trim().min(1).max(128).transform(normalizeWarehouseLocation) }),
@@ -68,7 +68,7 @@ export async function listMyRetrievals(auth: AuthContext, options: { page?: numb
     casePhase: row.case.phase, location: row.line.originalLocation,
     physicalLocation: row.case.physicalLocation ?? (row.case.phase === "STAGED" ? normalizeConfigurationValues(row.configuration).SHORT_PICK_HOLD_LOCATION_NAME : null),
     originalLocation: row.line.originalLocation, discoveredLocation: row.line.discoveredLocation,
-    retrievalLocation: row.line.discoveredLocation ?? row.line.originalLocation,
+    retrievalLocation: resolveRetrievalLocation(row.line),
     sku: row.line.sku, quantity: row.line.missingQuantity, retrievalState: row.line.retrievalState,
     lineState: row.line.state, replenishmentState: row.line.replenishmentState }));
   return { retrievals, ...paginationMeta(total, parsed.page, parsed.pageSize) };
@@ -282,7 +282,7 @@ export async function assignRetrieval(auth: AuthContext, caseId: string, lineId:
     await insertResponsibilityNotification(tx, { recipientUserId: userId, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED", caseId, shortPickLineId: lineId,
       payload: { orderNumber: record.orderNumber, casePhase: record.phase, physicalLocation: record.physicalLocation,
         originalLocation: line.originalLocation, discoveredLocation: line.discoveredLocation,
-        retrievalLocation: line.discoveredLocation ?? line.originalLocation, location: line.originalLocation,
+        retrievalLocation: resolveRetrievalLocation(line), location: line.originalLocation,
         replenished: line.replenishmentState === "COMPLETED", reassigned: line.retrievalResponsibleUserId !== userId } });
     return { caseId, lineId, retrievalResponsibleUserId: userId };
   });
@@ -334,7 +334,7 @@ export async function confirmRetrieval(auth: AuthContext, caseId: string, lineId
     const eventType = result === "RETRIEVED" ? "RETRIEVAL_CONFIRMED" : "RETRIEVAL_FAILED";
     const retrievalAlert = result === "FAILED" ? await notifyRetrievalFailure(tx, record, line, auth.user) : null;
     await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType,
-      details: { retrievalAlert, discoveredLocation: line.discoveredLocation, retrievalLocation: line.discoveredLocation ?? line.originalLocation,
+      details: { retrievalAlert, discoveredLocation: line.discoveredLocation, retrievalLocation: resolveRetrievalLocation(line),
         replenished, reconciledCheckTaskIds: reconciled.map((task) => task.id), casePhase: record.phase } });
     await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: eventType, details: { caseId, lineId, replenished, retrievalAlert } });
     return { ...outcome, retrievalAlert, reconciledCheckTaskIds: reconciled.map((task) => task.id) };
@@ -466,13 +466,19 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
     const ownerId = derived.ownerId;
     const manualAssignment = derived.manualAssignment;
     const reusePrevious = derived.reusedPreviousOwner;
-    const retrievalLocation = discoveredLocation ?? line.originalLocation;
+    // Legacy clients may send a bin in a note. Never let it override a structured choice
+    // or change the pickup point for a user without location reporting permission.
+    const useReplenishmentNoteLocation = !input.pickup && hasAuthPermission(auth, "REPORT_NEW_LOCATION");
+    const retrievalLocation = resolveRetrievalLocation({
+      ...line, discoveredLocation, useReplenishmentNoteLocation,
+      replenishmentState: "COMPLETED", replenishmentNote: note, replenishmentAt: now,
+    });
     const locationDetails = { sku: line.sku, retrievalLocation, originalLocation: line.originalLocation,
-      discoveredLocation, previousDiscoveredLocation: line.discoveredLocation };
+      discoveredLocation, previousDiscoveredLocation: line.discoveredLocation, useReplenishmentNoteLocation };
     await tx.update(shortPickLines).set({
       ...(changedLocation ? { discoveredLocation, discoveredByUserId: discoveredLocation ? auth.user.id : null,
         discoveredAt: discoveredLocation ? now : null } : {}),
-      replenishmentState: "COMPLETED", replenishmentNote: note, replenishmentActorUserId: auth.user.id,
+      replenishmentState: "COMPLETED", replenishmentNote: note, useReplenishmentNoteLocation, replenishmentActorUserId: auth.user.id,
       replenishmentAt: now, replenishmentRetrieverUserId: ownerId,
       retrievalState: "PENDING",
       retrievalResponsibleUserId: ownerId,
