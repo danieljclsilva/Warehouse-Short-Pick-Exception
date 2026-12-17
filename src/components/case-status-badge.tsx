@@ -16,6 +16,7 @@ const READY_STATUSES: Record<string, true> = {
 };
 
 const DONE_STATUSES: Record<string, true> = {
+  NO_STOCK: true,
   RESOLVED: true,
   RETRIEVED: true,
   CLOSED: true,
@@ -29,6 +30,8 @@ const GROUP_LABEL_KEYS: Record<CaseStatusGroup, MessageKey> = {
 };
 
 const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
+  NO_STOCK: "badgeNoStock",
+  ON_HOLD: "badgeOnHold",
   OPEN: "badgeWaitingCheck",
   CHECKING: "badgeCheckInProgress",
   FOUND: "badgeReadyToRetrieve",

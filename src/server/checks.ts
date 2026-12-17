@@ -82,7 +82,7 @@ export async function listChecks(auth: AuthContext, scope: "available" | "mine" 
   if (parsed.cursor && !cursorValue) throw new CaseApiError("CASE_NOT_FOUND", "Invalid pagination cursor", 400);
   // A pending/failed replenishment obligation protects its line from stale
   // check mutations: excluded from every work queue until retrieval.
-  const obligationGuard = sql`NOT (${shortPickLines.replenishmentState} = 'COMPLETED'
+  const obligationGuard = sql`${shortPickLines.replenishmentState} <> 'WAITING' AND NOT (${shortPickLines.replenishmentState} = 'COMPLETED'
     AND (${shortPickLines.retrievalState} = 'PENDING' OR ${shortPickLines.retrievalState} = 'IN_PROGRESS' OR ${shortPickLines.retrievalState} = 'FAILED'))`;
   const scopePredicate = scope === "available"
     ? and(eq(checkTasks.status, "AVAILABLE"), eq(shortPickLines.state, "OPEN"), obligationGuard)
@@ -158,6 +158,9 @@ type CheckLine = typeof shortPickLines.$inferSelect;
  * history is left untouched.
  */
 function assertNoPendingReplenishmentObligation(line: CheckLine) {
+  if (line.replenishmentState === "WAITING") {
+    throw new CaseApiError("CHECK_NOT_AVAILABLE", "Waiting for replenishment", 409, { lineId: line.id });
+  }
   if (line.replenishmentState === "COMPLETED" && (line.retrievalState === "PENDING" || line.retrievalState === "IN_PROGRESS" || line.retrievalState === "FAILED")) {
     throw new CaseApiError("CHECK_NOT_AVAILABLE", "A pending replenishment retrieval protects this line from check changes", 409, { lineId: line.id });
   }
@@ -179,7 +182,7 @@ export async function claimCheck(auth: AuthContext, taskId: string) {
     const limit = configuration ? configuration.values.MAX_SIMULTANEOUS_CHECKS_PER_CASE : 1;
     const [active] = await tx.select({ count: sql<number>`count(*)::int` }).from(checkTasks)
       .innerJoin(shortPickLines, eq(checkTasks.shortPickLineId, shortPickLines.id))
-      .where(and(eq(shortPickLines.caseId, caseId), inArray(checkTasks.status, ["CLAIMED", "ASSIGNED"])));
+      .where(and(eq(shortPickLines.caseId, caseId), eq(shortPickLines.replenishmentState, "NONE"), inArray(checkTasks.status, ["CLAIMED", "ASSIGNED"])));
     if (limit !== null && active.count >= limit) throw new CaseApiError("CHECK_CAPACITY_REACHED", "Case check capacity has been reached", 409);
     const now = new Date();
     await tx.update(checkTasks).set({ status: "CLAIMED", claimedByUserId: auth.user.id, claimedAt: now, startedAt: now, updatedAt: now, version: sql`${checkTasks.version} + 1` }).where(eq(checkTasks.id, taskId));
@@ -214,7 +217,7 @@ export async function assignCheck(auth: AuthContext, taskId: string, userId: str
       const limit = configuration ? configuration.values.MAX_SIMULTANEOUS_CHECKS_PER_CASE : 1;
       const [active] = await tx.select({ count: sql<number>`count(*)::int` }).from(checkTasks)
         .innerJoin(shortPickLines, eq(checkTasks.shortPickLineId, shortPickLines.id))
-        .where(and(eq(shortPickLines.caseId, caseId), inArray(checkTasks.status, ["CLAIMED", "ASSIGNED"])));
+        .where(and(eq(shortPickLines.caseId, caseId), eq(shortPickLines.replenishmentState, "NONE"), inArray(checkTasks.status, ["CLAIMED", "ASSIGNED"])));
       if (limit !== null && active.count >= limit) throw new CaseApiError("CHECK_CAPACITY_REACHED", "Case check capacity has been reached", 409);
     }
     const now = new Date();
@@ -243,6 +246,7 @@ export async function reportDiscoveredLocation(auth: AuthContext, caseId: string
     const [line] = await tx.select().from(shortPickLines).where(and(eq(shortPickLines.id, lineId), eq(shortPickLines.caseId, caseId))).for("update").limit(1);
     if (!line) throw new CaseApiError("CASE_NOT_FOUND", "Line not found", 404);
     if (line.state === "RESOLVED" || line.state === "CANCELLED") throw new CaseApiError("CHECK_RESULT_FORBIDDEN", "Location cannot be reported on a terminal line", 409);
+    if (line.replenishmentState === "WAITING") throw new CaseApiError("CHECK_NOT_AVAILABLE", "Complete replenishment with the pickup location", 409);
     if (input.location === line.originalLocation) throw new CaseApiError("CHECK_RESULT_FORBIDDEN", "A discovered location must differ from the original location", 400);
     const now = new Date();
     const [activeCheck] = await tx.select().from(checkTasks).where(and(eq(checkTasks.shortPickLineId, lineId), ne(checkTasks.status, "COMPLETED"))).for("update").limit(1);

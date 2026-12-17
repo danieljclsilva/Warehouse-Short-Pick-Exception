@@ -11,6 +11,10 @@ import { POST as createCaseRoute } from "../src/app/api/cases/route";
 import { POST as addLineRoute } from "../src/app/api/cases/[id]/lines/route";
 import { POST as claimRoute } from "../src/app/api/checks/[id]/claim/route";
 import { PATCH as assignCheckRoute } from "../src/app/api/checks/[id]/assign/route";
+import { POST as noStockRoute } from "../src/app/api/cases/[id]/lines/[lineId]/no-stock/route";
+import { POST as discoveryRoute } from "../src/app/api/cases/[id]/lines/[lineId]/discovered-location/route";
+import { GET as analyticsRoute } from "../src/app/api/analytics/route";
+import { GET as caseDetailRoute } from "../src/app/api/cases/[id]/route";
 import { POST as replenishmentRoute } from "../src/app/api/cases/[id]/lines/[lineId]/replenishment/route";
 import { POST as retrieveRoute } from "../src/app/api/cases/[id]/lines/[lineId]/retrieve/route";
 import { GET as retrievalsRoute } from "../src/app/api/retrievals/route";
@@ -122,6 +126,132 @@ describeDatabase("Replenishment obligations and retrieval against PostgreSQL", (
       await db.delete(users).where(inArray(users.id, userIds));
     }
     await closeDb();
+  });
+
+  function lineActions({ caseId, lineId }: { caseId: string; lineId: string }) {
+    const path = `/api/cases/${caseId}/lines/${lineId}`;
+    const context = { params: Promise.resolve({ id: caseId, lineId }) };
+    return {
+      replenish: (data: unknown, cookie = assistantCookie) => replenishmentRoute(request(path + "/replenishment", "POST", data, cookie), context),
+      noStock: (version: number, cookie = leaderCookie, confirmed = true) => noStockRoute(request(path + "/no-stock", "POST", { version, confirmed }, cookie), context),
+      discover: (location: string) => discoveryRoute(request(path + "/discovered-location", "POST", { location }, leaderCookie), context),
+      collect: () => retrieveRoute(request(path + "/retrieve", "POST", { result: "RETRIEVED" }, pickerCookie), context),
+      alerts: () => getDb().select().from(notifications).where(eq(notifications.shortPickLineId, lineId)),
+      read: async () => (await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, lineId)))[0]!,
+    };
+  }
+
+  it("pauses checks, then sends one pickup at a validated different location", async () => {
+    const item = await makeCase("51");
+    const action = lineActions(item);
+    expect((await action.replenish({ state: "WAITING", pickup: { kind: "ORIGINAL" } })).status).toBe(400);
+    expect((await action.replenish({ state: "WAITING", note: "Truck due" })).status).toBe(201);
+    expect(await action.alerts()).toContainEqual(expect.objectContaining({ type: "REPLENISHMENT_WAITING", recipientUserId: pickerId }));
+    const queue = await listChecksRoute(request("/api/checks?scope=available", "GET", undefined, pickerCookie));
+    expect((await queue.json()).checks.some((check: { id: string }) => check.id === item.taskId)).toBe(false);
+    expect((await claimRoute(request("/api/checks/" + item.taskId + "/claim", "POST", undefined, pickerCookie),
+      { params: Promise.resolve({ id: item.taskId }) })).status).toBe(409);
+    expect((await action.discover("22.cc.9")).status).toBe(409);
+    const ready = (location: string) => ({ state: "COMPLETED", note: null, pickup: { kind: "DIFFERENT", location } });
+    for (const invalid of ["", " ", "01aa1", "a".repeat(129)]) expect((await action.replenish(ready(invalid))).status).toBe(400);
+    const restricted = await makeUser("ASSISTANT", "no-new-location", defaultPermissions("ASSISTANT").filter(p => p !== "REPORT_NEW_LOCATION"));
+    expect((await action.replenish(ready("44hb5"), (await createSession(restricted.id)).cookie.split(";")[0])).status).toBe(403);
+    expect((await action.replenish(ready("44hb5"))).status).toBe(201);
+    expect(await action.read()).toMatchObject({ originalLocation: "01.AA.1", discoveredLocation: "44.HB.5",
+      discoveredByUserId: assistantId, retrievalState: "PENDING", retrievalResponsibleUserId: pickerId, replenishmentNote: null });
+    const pickups = (await action.alerts()).filter(row => row.type === "RESPONSIBILITY_RETRIEVAL_ASSIGNED");
+    expect(pickups).toHaveLength(1);
+    expect(pickups[0]!.payload).toMatchObject({ sku: "SKU-REPL", retrievalLocation: "44.HB.5" });
+  });
+
+  it("suspends a previous pickup and can explicitly return to the original location", async () => {
+    const item = await makeCase("52");
+    const action = lineActions(item);
+    expect((await action.discover("08ac3")).status).toBe(201);
+    expect((await action.replenish({ state: "WAITING" })).status).toBe(201);
+    expect((await action.collect()).status).toBe(409);
+    expect((await action.replenish({ state: "COMPLETED", pickup: { kind: "ORIGINAL" } })).status).toBe(201);
+    expect(await action.read()).toMatchObject({ discoveredLocation: null, discoveredAt: null, discoveredByUserId: null, retrievalState: "PENDING" });
+    expect((await action.alerts()).find(row => row.type === "RESPONSIBILITY_RETRIEVAL_ASSIGNED")?.payload)
+      .toMatchObject({ retrievalLocation: "01.AA.1" });
+  });
+
+  it.each([
+    ["56", { kind: "ORIGINAL" }, "01.AA.1"],
+    ["57", { kind: "DIFFERENT", location: "07bb2" }, "07.BB.2"],
+  ] as const)("keeps the selected pickup point over a conflicting location in the note (%s)", async (suffix, pickup, expected) => {
+    const item = await makeCase(suffix);
+    const action = lineActions(item);
+    const result = await action.replenish({ state: "COMPLETED", note: "NLVW/Pick/44.HB.5", pickup });
+    expect(result.status).toBe(201);
+    expect(replenishmentBody.parse(await result.json()).replenishment.retrievalLocation).toBe(expected);
+    const queue = await retrievalsRoute(request("/api/retrievals", "GET", undefined, pickerCookie));
+    expect(retrievalQueueBody.parse(await queue.json()).retrievals.find(row => row.lineId === item.lineId)?.retrievalLocation).toBe(expected);
+    expect((await action.alerts()).find(row => row.type === "RESPONSIBILITY_RETRIEVAL_ASSIGNED")?.payload)
+      .toMatchObject({ retrievalLocation: expected });
+  });
+
+  it("recalculates automatic pickup after staging instead of silently assigning the waiting picker", async () => {
+    const item = await makeCase("55");
+    const action = lineActions(item);
+    expect((await action.replenish({ state: "WAITING" })).status).toBe(201);
+    expect((await stageRoute(request(`/api/cases/${item.caseId}/stage`, "POST", { confirmedPhysicalPlacement: true }, pickerCookie),
+      { params: Promise.resolve({ id: item.caseId }) })).status).toBe(200);
+    const ready = { state: "COMPLETED", pickup: { kind: "DIFFERENT", location: "NLVW/Pick/44.HB.5" } };
+    expect((await action.replenish({ ...ready, retrieverUserId: null })).status).toBe(409);
+    expect(await action.read()).toMatchObject({ replenishmentState: "WAITING", discoveredLocation: null });
+    expect((await action.replenish({ ...ready, retrieverUserId: troubleshooterId })).status).toBe(201);
+    expect(await action.read()).toMatchObject({ retrievalResponsibleUserId: troubleshooterId, discoveredLocation: "NLVW/PICK/44.HB.5" });
+  });
+
+  it("resolves only the selected shortage once, with an alert, audit and no false retrieval", async () => {
+    const item = await makeCase("53");
+    const action = lineActions(item);
+    const path = "/api/cases/" + item.caseId;
+    const added = await addLineRoute(request(path + "/lines", "POST", { location: "02.bb.9", sku: "other", quantity: 3 }, pickerCookie),
+      { params: Promise.resolve({ id: item.caseId }) });
+    expect(added.status).toBe(201);
+    expect((await action.noStock(1, pickerCookie)).status).toBe(403);
+    expect((await action.noStock(1, troubleshooterCookie)).status).toBe(403);
+    const restricted = await makeUser("TEAM_LEADER", "no-resolution", defaultPermissions("TEAM_LEADER").filter(p => p !== "RESOLVE_CASE"));
+    expect((await action.noStock(1, (await createSession(restricted.id)).cookie.split(";")[0])).status).toBe(403);
+    expect((await action.noStock(1, leaderCookie, false)).status).toBe(400);
+    expect((await action.replenish({ state: "COMPLETED", note: "NO MORE STOCK" })).status).toBe(201);
+    expect((await action.noStock(1)).status).toBe(409);
+    const saves = await Promise.all([action.noStock(2, assistantCookie), action.noStock(2, leaderCookie)]);
+    expect(saves.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await action.read()).toMatchObject({ state: "RESOLVED", resolutionCode: "NO_STOCK", retrievalState: "NOT_REQUIRED",
+      retrievalResponsibleUserId: null, retrievedAt: null, retrievedByUserId: null, replenishmentState: "NONE", replenishmentNote: null });
+    expect((await action.collect()).status).toBe(409);
+    expect((await action.replenish({ state: "WAITING" })).status).toBe(409);
+    expect((await action.discover("03.aa.1")).status).toBe(409);
+    const [task] = await getDb().select().from(checkTasks).where(eq(checkTasks.id, item.taskId));
+    expect(task).toMatchObject({ status: "COMPLETED", completionCode: "OTHER" });
+    const alerts = (await action.alerts()).filter(row => row.type === "LINE_NO_STOCK");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ recipientUserId: pickerId, payload: { sku: "SKU-REPL" } });
+    const events = await getDb().select().from(caseEvents).where(eq(caseEvents.shortPickLineId, item.lineId));
+    expect(events.filter(row => row.eventType === "LINE_NO_STOCK")).toHaveLength(1);
+    expect(events.some(row => row.eventType === "RETRIEVAL_CONFIRMED")).toBe(false);
+    const audits = await getDb().select().from(auditLog).where(eq(auditLog.action, "LINE_NO_STOCK"));
+    expect(audits.filter(row => row.details.lineId === item.lineId)).toHaveLength(1);
+    const detail = await caseDetailRoute(request(path, "GET", undefined, pickerCookie), { params: Promise.resolve({ id: item.caseId }) });
+    const record = (await detail.json()).case;
+    const report = await analyticsRoute(request("/api/analytics?resolution=NO_STOCK&orderNumber=" + record.orderNumber, "GET", undefined, leaderCookie));
+    expect((await report.json()).rows.lines).toMatchObject([{ id: item.lineId, resolutionCode: "NO_STOCK" }]);
+    expect(record).toMatchObject({ phase: "PICKING", missingCount: 3,
+      lineProjections: [{ displayStatus: "NO_STOCK", nextActionCode: "NONE" }, { displayStatus: "OPEN" }] });
+  });
+
+  it("notifies the checker and picker when an assistant ends a waiting line", async () => {
+    const item = await makeCase("54");
+    const action = lineActions(item);
+    expect((await claimRoute(request("/api/checks/" + item.taskId + "/claim", "POST", undefined, troubleshooterCookie),
+      { params: Promise.resolve({ id: item.taskId }) })).status).toBe(200);
+    expect((await action.replenish({ state: "WAITING" })).status).toBe(201);
+    expect((await action.noStock(3, assistantCookie)).status).toBe(200);
+    const recipients = (await action.alerts()).filter(row => row.type === "LINE_NO_STOCK").map(row => row.recipientUserId);
+    expect(recipients.sort()).toEqual([pickerId, troubleshooterId].sort());
   });
 
   it("records WAITING notes with named owner, actor, and time without transferring ownership", async () => {
@@ -378,7 +508,8 @@ describeDatabase("Replenishment obligations and retrieval against PostgreSQL", (
       { state: "COMPLETED" }, assistantCookie),
       { params: Promise.resolve({ id: item.caseId, lineId: item.lineId }) })).status).toBe(201);
     const [line] = await getDb().select().from(shortPickLines).where(eq(shortPickLines.id, item.lineId));
-    expect(line).toMatchObject({ replenishmentState: "COMPLETED", retrievalState: "PENDING", retrievalResponsibleUserId: pickerId });
+    expect(line).toMatchObject({ replenishmentState: "COMPLETED", replenishmentNote: "waiting on inbound",
+      retrievalState: "PENDING", retrievalResponsibleUserId: pickerId });
   });
 
   it("fails state-only STAGED completion clearly when no eligible owner exists", async () => {

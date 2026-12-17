@@ -20,12 +20,13 @@ type RetrievalLocationSource = {
   discoveredAt: Date | null;
   replenishmentState: string;
   replenishmentNote: string | null;
+  useReplenishmentNoteLocation: boolean;
   replenishmentAt: Date | null;
 };
 
 export function resolveRetrievalLocation(line: RetrievalLocationSource): string {
   const recordedLocation = line.discoveredLocation ?? line.originalLocation;
-  if (line.replenishmentState !== "COMPLETED" || !line.replenishmentNote) return recordedLocation;
+  if (!line.useReplenishmentNoteLocation || line.replenishmentState !== "COMPLETED" || !line.replenishmentNote) return recordedLocation;
   if (line.discoveredAt && line.replenishmentAt && line.discoveredAt > line.replenishmentAt) return recordedLocation;
 
   // A note may be free text. Use only a complete bin address, with or without the warehouse path.

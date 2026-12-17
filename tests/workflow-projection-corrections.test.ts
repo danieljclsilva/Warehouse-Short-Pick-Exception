@@ -24,6 +24,7 @@ const baseLine: LineRow = {
   retrievedAt: null,
   replenishmentState: "NONE",
   replenishmentNote: null,
+  useReplenishmentNoteLocation: true,
   replenishmentActorUserId: null,
   replenishmentAt: null,
   replenishmentRetrieverUserId: null,

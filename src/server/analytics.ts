@@ -27,6 +27,7 @@ export type ConclusiveCheckOutcome = (typeof CONCLUSIVE_CHECK_OUTCOMES)[number];
 /** Minimum eligible lines before a same-location-found percentage may be shown. */
 export const SAME_LOCATION_FOUND_MIN_DENOMINATOR = 20;
 
+const resolutionSchema = z.enum(["FOUND", "NOT_FOUND", "WRONG_LOCATION", "OTHER", "FOUND_AT_ORIGINAL", "NO_STOCK"]);
 const phaseSchema = z.enum(casePhaseEnum.enumValues);
 const [PICKING_PHASE, STAGED_PHASE] = casePhaseEnum.enumValues;
 const sourceSchema = z.enum(["PICKER_REPORT", "TL_MANUAL", "ASSISTANT_MANUAL", "MANAGER_MANUAL", "ADMIN_MANUAL"]);
@@ -41,7 +42,7 @@ export const analyticsFilterSchema = z.object({
   phase: phaseSchema.optional(),
   // FOUND_AT_ORIGINAL is accepted here whether or not the DB enum migration has
   // landed; predicates compare completion codes as text so the query never casts.
-  resolution: z.enum(["FOUND", "NOT_FOUND", "WRONG_LOCATION", "OTHER", "FOUND_AT_ORIGINAL"]).optional(),
+  resolution: resolutionSchema.optional(),
   source: sourceSchema.optional(),
   configVersion: z.coerce.number().int().positive().max(2_147_483_647).optional(),
   pickerUserId: uuidParam.optional(),
@@ -613,7 +614,7 @@ async function queryAnalytics(filters: AnalyticsFilters): Promise<AnalyticsData>
   if (duplicateOrdersTruncated) partialMetrics.add("duplicates");
   const displayFilters = { ...filters };
   delete displayFilters.toExclusive;
-  const responseFilters: AnalyticsResponseFilters = { ...displayFilters, phases: ["PICKING", "STAGED", "CLOSED"], resolutions: ["FOUND", "NOT_FOUND", "WRONG_LOCATION", "OTHER", "FOUND_AT_ORIGINAL"], sources: ["PICKER_REPORT", "TL_MANUAL", "ASSISTANT_MANUAL", "MANAGER_MANUAL", "ADMIN_MANUAL"], configurations: caseRows.map((row) => ({ id: String(row.configurationVersion.version), label: String(row.configurationVersion.version), version: row.configurationVersion.version })).filter((row, index, all) => all.findIndex((item) => item.id === row.id) === index) };
+  const responseFilters: AnalyticsResponseFilters = { ...displayFilters, phases: ["PICKING", "STAGED", "CLOSED"], resolutions: resolutionSchema.options, sources: ["PICKER_REPORT", "TL_MANUAL", "ASSISTANT_MANUAL", "MANAGER_MANUAL", "ADMIN_MANUAL"], configurations: caseRows.map((row) => ({ id: String(row.configurationVersion.version), label: String(row.configurationVersion.version), version: row.configurationVersion.version })).filter((row, index, all) => all.findIndex((item) => item.id === row.id) === index) };
   const management = await queryManagementAnalytics(db, filters);
   return { management, filters: responseFilters, kpis: { totalCases, totalLines, casesByPeriod: [...groupedPeriods.values()].sort((a, b) => a.period.localeCompare(b.period)), linesByLocation: breakdown((line) => line.originalLocation), linesBySku: breakdown((line) => line.sku),
     foundDuringCheck: codeCounts.get("FOUND") ?? 0, notFound: codeCounts.get("NOT_FOUND") ?? 0, wrongLocation: codeCounts.get("WRONG_LOCATION") ?? 0, retrieved: lineRows.filter((line) => line.retrievalState === "RETRIEVED").length,

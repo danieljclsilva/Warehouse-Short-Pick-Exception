@@ -100,6 +100,7 @@ type Props = {
   canClose: boolean;
   canReopen: boolean;
   canChangePhase: boolean;
+  canResolveStock?: boolean;
   canRecordReplenishment?: boolean;
   /** Explicit ASSIGN_CHECK grant for manager REQUEST_CHECK; distinct from ASSIGN_TROUBLESHOOTER. Root passes from authApp. */
   canRequestCheck?: boolean;
@@ -199,7 +200,7 @@ function LocationReporter({ tr, caseId, lineId, onReported }: { tr: Translator; 
   );
 }
 
-export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, canAssign, canClose, canReopen, canChangePhase, canRecordReplenishment = false, canRequestCheck = false, canReportLocation = false, focusedCaseId, focusedLineId = null, focusedNonce, focusFromNotification, onFocusConsumed, onFocusedClose }: Props) {
+export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, canAssign, canClose, canReopen, canChangePhase, canResolveStock = false, canRecordReplenishment = false, canRequestCheck = false, canReportLocation = false, focusedCaseId, focusedLineId = null, focusedNonce, focusFromNotification, onFocusConsumed, onFocusedClose }: Props) {
   const dashboardRequest = useRef<AbortController | null>(null);
   const displayedFilters = useRef("");
   const [metrics, setMetrics] = useState<Metrics>(EMPTY_METRICS);
@@ -551,6 +552,7 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           <select value={action} onChange={event => setAction(event.target.value)}>
             <option value="ALL">{tr("allActions")}</option>
             <option value="UNCLAIMED">{tr("unclaimedChecks")}</option>
+            <option value="WAITING">{tr("replenishmentStateWAITING")}</option>
             <option value="FAILED">{tr("failedRetrievals")}</option>
             <option value="UNASSIGNED">{tr("unassignedStaged")}</option>
             <option value="OVERDUE">{tr("overdueOrders")}</option>
@@ -568,6 +570,8 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           return <button type="button" className={`${styles.caseCard} ${attentionClass}`} key={item.id} onClick={() => void loadCase(item.id)}>
             <div className={styles.caseTop}><strong>{tr("orderLabel")} <span className="work-card-identifier">{item.orderNumber}</span></strong><span className={styles.caseBadges}><span className={styles.caseStatusBadge}><CaseStatusBadge status={aggregateCaseDisplayStatus(item.phase, item.lines, item.lineProjections)} tr={tr} /></span><span className={`${styles.attentionBadge} ${badgeClass}`} aria-label={`${tr("attentionLevelLabel")}: ${attentionLabel(level, tr)}`}>{attentionLabel(level, tr)}</span><span className={`${styles.phase} ${item.phase === "STAGED" ? styles.phaseStaged : ""}`}>{item.phase === "STAGED" ? tr("phaseStaged") : tr("phasePicking")}</span></span></div>
             <div className={styles.caseData}><span><b>{item.missingCount}</b> {tr("missingItemsLabel")}</span><span>{item.checkingCount} {tr("checkingLabel")}</span><span className={styles.age}>{formatAge(item.createdAt, item, clockNow)}</span></div>
+            {item.lineProjections?.some(line => line.nextActionCode === "REPLENISH") &&
+              <span className="replenishment-badge" data-state="WAITING">{tr("replenishmentStateWAITING")}</span>}
             <div className={styles.caseFoot}>
               <span>{tr("pickerByName", { name: item.pickerName || tr("unknownPicker") })}</span>
               {item.checkerNames?.length ? <span>{tr("checkerByName", { name: item.checkerNames.join(", ") })}</span> : null}
@@ -614,8 +618,9 @@ export function OperationsDashboard({ tr, locale, canCreateManual, canMessage, c
           linesClassName={styles.lineList}
           lines={selected.lines?.length ? selected.lines.map((line) => (
             <article className={styles.line} key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined}><SharedCaseLineCard tr={tr} caseId={selected.id} casePhase={selected.phase} line={line} projections={selectedLineProjections}
-              actions={{ canRecordReplenishment, canRetrieve: false, canReportLocation, canRequestCheck, busyId: busy ? selected.id : "",
-                onSaved: async () => { setNotice(tr("replenishmentSaved")); await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id); },
+              actions={{ canResolveStock, canRecordReplenishment, canRetrieve: false, canReportLocation, canRequestCheck, busyId: busy ? selected.id : "",
+                onStockActionStart: () => setNotice(""),
+                onSaved: async message => { setNotice(message); await Promise.all([reloadDashboardCurrentPage(), reloadCaseTimelinePage(selected.id)]); },
                 onRetrieve: () => {},
                 onRequestCheck: (lineId) => void requestCheck(selected.id, lineId),
                 reportForm: () => !["RESOLVED", "CANCELLED"].includes(line.state) ? (<LocationReporter tr={tr} caseId={selected.id} lineId={line.id} onReported={async () => { setNotice(tr("reportLocationSaved")); await reloadDashboardCurrentPage(); await reloadCaseTimelinePage(selected.id); }} />) : null }} />

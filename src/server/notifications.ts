@@ -115,7 +115,7 @@ export async function latestRetrievalAlerts(db: Pick<ReturnType<typeof getDb>, "
   return alerts;
 }
 
-export type InformationalNotificationType = Extract<NotificationType, "ORDER_STAGED" | "CHECK_RESOLVED_EXTERNALLY">;
+export type InformationalNotificationType = Extract<NotificationType, "ORDER_STAGED" | "CHECK_RESOLVED_EXTERNALLY" | "REPLENISHMENT_WAITING" | "LINE_NO_STOCK">;
 
 export async function insertInformationalNotification(tx: DbOperations, input: Omit<NotificationInput, "type"> & {
   type: InformationalNotificationType;
@@ -332,8 +332,6 @@ export async function markNotificationRead(auth: AuthContext, notificationId: st
 /**
  * Marks every unread notification for the signed-in recipient read.
  * Single UPDATE scoped to recipient + unread rows: atomic, idempotent, no row limit.
- * Replenishment hook for domain owner: call insertNotification/insertResponsibilityNotification
- * from the replenishment transaction with a REPLENISHMENT_* type (new enum values owned by domain).
  */
 export async function markAllNotificationsRead(auth: AuthContext) {
   const readAt = new Date();

@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { canResolveNoStock } from "@/domain/permissions";
+import { normalizeWarehouseLocation, resolveRetrievalLocation } from "@/domain/warehouse-location";
 import { getDb } from "@/db";
 import { auditLog, caseEvents, checkTasks, configurationVersions, orderCases, shortPickLines, users } from "@/db/schema";
 import type { AuthContext } from "@/server/auth";
@@ -9,7 +11,6 @@ import { insertInformationalNotification, insertResponsibilityNotification, late
 import { paginationMeta, paginationOffset, paginationQuerySchema } from "@/server/pagination";
 import { getConfigurationVersion, normalizeConfigurationValues } from "@/server/configuration";
 import { hasPendingRetrievalObligation } from "@/domain/case-display-status";
-import { resolveRetrievalLocation } from "@/domain/warehouse-location";
 import {
   isEligibleRetrievalOwner,
   loadCandidate,
@@ -27,18 +28,29 @@ export const phaseCaseSchema = z.object({ phase: z.enum(["PICKING", "STAGED"]), 
 export const retrievalSchema = z.object({ result: z.enum(["RETRIEVED", "FAILED"]) });
 export const assignRetrievalSchema = z.object({ userId: z.uuid() });
 
-export const replenishmentSchema = z.object({
+export const noStockSchema = z.strictObject({
+  confirmed: z.literal(true),
+  version: z.number().int().positive(),
+});
+
+export const replenishmentSchema = z.strictObject({
+  version: z.number().int().positive().optional(),
+  // Older clients may supply a complete pickup address in the note.
+  pickup: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("ORIGINAL") }),
+    z.strictObject({ kind: z.literal("DIFFERENT"), location: z.string().trim().min(1).max(128).transform(normalizeWarehouseLocation) }),
+  ]).optional(),
   state: z.enum(["WAITING", "COMPLETED"]),
   note: z.string().trim().max(500).nullable().optional(),
   retrieverUserId: z.uuid().nullable().optional(),
-});
+}).refine(input => input.state === "COMPLETED" || !input.pickup);
 
 export const retrievalListQuerySchema = paginationQuerySchema;
 
 export async function listMyRetrievals(auth: AuthContext, options: { page?: number; pageSize?: number } = {}) {
   if (!hasAuthPermission(auth, "CONFIRM_RETRIEVAL")) throw new CaseApiError("CASE_ACCESS_DENIED", "Cannot view retrievals", 403);
   const parsed = retrievalListQuerySchema.parse({ page: options.page ?? 1, pageSize: options.pageSize ?? 20 });
-  const where = and(eq(shortPickLines.retrievalResponsibleUserId, auth.user.id),
+  const where = and(eq(shortPickLines.retrievalResponsibleUserId, auth.user.id), ne(shortPickLines.replenishmentState, "WAITING"),
     inArray(shortPickLines.retrievalState, ["PENDING", "IN_PROGRESS"]),
     ne(shortPickLines.state, "RESOLVED"), ne(shortPickLines.state, "CANCELLED"),
     sql`(${shortPickLines.state} = 'FOUND' OR ${shortPickLines.replenishmentState} = 'COMPLETED')`,
@@ -179,7 +191,7 @@ async function deriveCompletionOwner(
   tx: RetrievalTx,
   record: typeof orderCases.$inferSelect,
   line: ReplenishmentLine,
-  explicitTargetId: string | null,
+  explicitTargetId: string | null | undefined,
 ): Promise<{ ownerId: string; manualAssignment: boolean; reusedPreviousOwner: boolean }> {
   if (explicitTargetId) {
     const target = await loadCandidate(tx, explicitTargetId);
@@ -209,7 +221,9 @@ async function deriveCompletionOwner(
   // A reused WAITING name is only kept when it still validates for the CURRENT
   // phase (same rules as an explicit target); otherwise fall through to a
   // fresh safe-phase derivation or a clear failure — never a stale owner.
-  const previousOwnerId = line.replenishmentRetrieverUserId ?? line.retrievalResponsibleUserId;
+  // The form sends null for Automatic. Recompute from the current phase even
+  // if the picker was previously selected by the WAITING routing rules.
+  const previousOwnerId = explicitTargetId === null ? null : line.replenishmentRetrieverUserId ?? line.retrievalResponsibleUserId;
   if (previousOwnerId) {
     const previousOwner = await loadCandidate(tx, previousOwnerId);
     if (isEligibleRetrievalOwner(previousOwner)) {
@@ -226,7 +240,7 @@ async function deriveCompletionOwner(
   const config = await loadRoutingConfig(tx, record.configurationVersionId);
   const ownerId = await resolveRetrievalOwner(tx, { caseRecord: record, lineId: line.id, config });
   if (ownerId) return { ownerId, manualAssignment: false, reusedPreviousOwner: false };
-  throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "No eligible retrieval owner is available for this phase; name one explicitly", 409);
+  throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "No eligible retrieval owner is available for this phase; name one explicitly", 409, { noOwner: true });
 }
 
 export async function listRetrievalAssignees(auth: AuthContext, caseId: string, lineId: string, options: { page: number; pageSize: number }) {
@@ -315,26 +329,8 @@ export async function confirmRetrieval(auth: AuthContext, caseId: string, lineId
     await tx.update(orderCases).set({ updatedAt: now, version: sql`${orderCases.version} + 1` }).where(eq(orderCases.id, caseId));
     // Success-only reconciliation: FAILED keeps outstanding check tasks live
     // and retryable; only a physical RETRIEVED success completes them as OTHER.
-    let reconciled: { id: string; claimedByUserId: string | null; assignedToUserId: string | null }[] = [];
-    if (result === "RETRIEVED") {
-      const outstanding = await tx.select({ id: checkTasks.id, claimedByUserId: checkTasks.claimedByUserId, assignedToUserId: checkTasks.assignedToUserId })
-        .from(checkTasks).where(and(eq(checkTasks.shortPickLineId, lineId), ne(checkTasks.status, "COMPLETED"))).for("update");
-      if (outstanding.length > 0) {
-        const reconciledRows = await tx.update(checkTasks).set({ status: "COMPLETED", completionCode: "OTHER", completedAt: now,
-          updatedAt: now, version: sql`${checkTasks.version} + 1` })
-          .where(and(eq(checkTasks.shortPickLineId, lineId), ne(checkTasks.status, "COMPLETED")))
-          .returning({ id: checkTasks.id });
-        const checkerById: Record<string, string | null> = {};
-        for (const task of outstanding) checkerById[task.id] = task.assignedToUserId ?? task.claimedByUserId ?? null;
-        reconciled = reconciledRows.map((task) => ({ id: task.id, claimedByUserId: null, assignedToUserId: checkerById[task.id] ?? null }));
-        for (const task of reconciled) {
-          await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "CHECK_COMPLETED",
-            details: { taskId: task.id, code: "OTHER", source: "REPLENISHMENT_RETRIEVAL", previousCheckerUserId: task.assignedToUserId, nonconclusive: true } });
-          await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "CHECK_COMPLETED",
-            details: { caseId, lineId, taskId: task.id, code: "OTHER", source: "REPLENISHMENT_RETRIEVAL", previousCheckerUserId: task.assignedToUserId, nonconclusive: true } });
-        }
-      }
-    }
+    const reconciled = result === "RETRIEVED"
+      ? await finishOutstandingChecks(tx, auth, caseId, lineId, now, "REPLENISHMENT_RETRIEVAL") : [];
     const eventType = result === "RETRIEVED" ? "RETRIEVAL_CONFIRMED" : "RETRIEVAL_FAILED";
     const retrievalAlert = result === "FAILED" ? await notifyRetrievalFailure(tx, record, line, auth.user) : null;
     await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType,
@@ -342,6 +338,67 @@ export async function confirmRetrieval(auth: AuthContext, caseId: string, lineId
         replenished, reconciledCheckTaskIds: reconciled.map((task) => task.id), casePhase: record.phase } });
     await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: eventType, details: { caseId, lineId, replenished, retrievalAlert } });
     return { ...outcome, retrievalAlert, reconciledCheckTaskIds: reconciled.map((task) => task.id) };
+  });
+}
+
+// Finishing an outstanding task here is not a physical check or a stock finding.
+async function finishOutstandingChecks(tx: RetrievalTx, auth: AuthContext, caseId: string, lineId: string,
+  now: Date, source: "REPLENISHMENT_RETRIEVAL" | "LINE_NO_STOCK") {
+  const tasks = await tx.update(checkTasks).set({ status: "COMPLETED", completionCode: "OTHER", completedAt: now,
+    updatedAt: now, version: sql`${checkTasks.version} + 1` })
+    .where(and(eq(checkTasks.shortPickLineId, lineId), ne(checkTasks.status, "COMPLETED")))
+    .returning({ id: checkTasks.id, assignedToUserId: checkTasks.assignedToUserId, claimedByUserId: checkTasks.claimedByUserId });
+  for (const task of tasks) {
+    const details = { taskId: task.id, code: "OTHER", source,
+      previousCheckerUserId: task.assignedToUserId ?? task.claimedByUserId, nonconclusive: true };
+    await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "CHECK_COMPLETED", details });
+    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "CHECK_COMPLETED", details: { caseId, lineId, ...details } });
+  }
+  return tasks;
+}
+
+async function notifyStockUpdate(tx: RetrievalTx, auth: AuthContext, record: typeof orderCases.$inferSelect,
+  line: ReplenishmentLine, type: "LINE_NO_STOCK" | "REPLENISHMENT_WAITING", ...otherOwners: (string | null)[]) {
+  const recipients = new Set([record.pickingUserId, record.currentCaseResponsibleUserId,
+    line.currentResponsibleUserId, line.retrievalResponsibleUserId, ...otherOwners]);
+  for (const recipientUserId of recipients) {
+    if (!recipientUserId) continue;
+    await insertInformationalNotification(tx, { type, recipientUserId, excludeActorId: auth.user.id,
+      caseId: record.id, shortPickLineId: line.id, dedupeKey: `${type}:${line.id}:${line.version + 1}`,
+      payload: { orderNumber: record.orderNumber, sku: line.sku, originalLocation: line.originalLocation,
+        quantity: line.missingQuantity, actorName: auth.user.displayName } });
+  }
+}
+
+export async function resolveNoStock(auth: AuthContext, caseId: string, lineId: string, input: z.infer<typeof noStockSchema>) {
+  if (!canResolveNoStock(auth.user)) throw new CaseApiError("CASE_ACCESS_DENIED", "Cannot resolve stock shortages", 403);
+  return getDb().transaction(async (tx) => {
+    const [record] = await tx.select().from(orderCases).where(eq(orderCases.id, caseId)).for("update").limit(1);
+    if (!record || record.phase === "CLOSED") throw new CaseApiError("CASE_NOT_OPEN", "Case is closed or missing", 409);
+    const [line] = await tx.select().from(shortPickLines).where(and(eq(shortPickLines.id, lineId), eq(shortPickLines.caseId, caseId))).for("update").limit(1);
+    if (!line) throw new CaseApiError("CASE_NOT_FOUND", "Line not found", 404);
+    if (line.version !== input.version || line.state === "RESOLVED" || line.state === "CANCELLED" || line.retrievalState === "RETRIEVED") {
+      throw new CaseApiError("CASE_NOT_CLOSABLE", "Line has changed or is already complete", 409);
+    }
+    const now = new Date();
+    const tasks = await finishOutstandingChecks(tx, auth, caseId, lineId, now, "LINE_NO_STOCK");
+    await tx.update(shortPickLines).set({
+      state: "RESOLVED", resolutionCode: "NO_STOCK", resolvedAt: now, currentResponsibleUserId: null,
+      retrievalState: "NOT_REQUIRED", retrievalResponsibleUserId: null,
+      replenishmentState: "NONE", replenishmentNote: null, replenishmentRetrieverUserId: null,
+      replenishmentActorUserId: null, replenishmentAt: null,
+      updatedAt: now, version: sql`${shortPickLines.version} + 1`,
+    }).where(eq(shortPickLines.id, lineId));
+    await tx.update(orderCases).set({ updatedAt: now, version: sql`${orderCases.version} + 1` }).where(eq(orderCases.id, caseId));
+    const details = { sku: line.sku, quantity: line.missingQuantity, originalLocation: line.originalLocation,
+      previousState: line.state, previousRetrievalState: line.retrievalState, previousRetrievalResponsibleUserId: line.retrievalResponsibleUserId,
+      previousReplenishmentState: line.replenishmentState, reconciledCheckTaskIds: tasks.map(task => task.id),
+      state: "RESOLVED", resolutionCode: "NO_STOCK", casePhase: record.phase };
+    await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "LINE_NO_STOCK", details });
+    await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "LINE_NO_STOCK", details: { caseId, lineId, ...details } });
+    await notifyStockUpdate(tx, auth, record, line, "LINE_NO_STOCK", line.replenishmentRetrieverUserId,
+      ...tasks.map(task => task.assignedToUserId ?? task.claimedByUserId));
+    return { caseId, lineId, state: "RESOLVED", resolutionCode: "NO_STOCK" };
   });
 }
 
@@ -354,8 +411,11 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
     await assertReplenishmentCaseAccess(tx, auth, record);
     const [line] = await tx.select().from(shortPickLines).where(and(eq(shortPickLines.id, lineId), eq(shortPickLines.caseId, caseId))).for("update").limit(1);
     if (!line) throw new CaseApiError("CASE_NOT_FOUND", "Line not found", 404);
+    if (input.version !== undefined && input.version !== line.version) {
+      throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "Line has changed", 409, { stale: true });
+    }
     const note = input.note === undefined ? line.replenishmentNote : input.note?.trim() || null;
-    if (line.state === "RESOLVED" || line.state === "CANCELLED") throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "Replenishment is not available on a terminal line", 409);
+    if (line.state === "RESOLVED" || line.state === "CANCELLED" || line.retrievalState === "RETRIEVED") throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "Replenishment is not available on a terminal line", 409);
     const current = line.replenishmentState === "WAITING" || line.replenishmentState === "COMPLETED" ? line.replenishmentState : "NONE";
     const allowed = (current === "NONE" && (input.state === "WAITING" || input.state === "COMPLETED"))
       || (current === "WAITING" && input.state === "COMPLETED");
@@ -377,34 +437,48 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
         waitingOwnerId = await resolveRetrievalOwner(tx, { caseRecord: record, lineId, config });
       }
       await tx.update(shortPickLines).set({
+        retrievalState: "NOT_REQUIRED",
         replenishmentState: "WAITING", replenishmentNote: note, replenishmentActorUserId: auth.user.id,
         replenishmentAt: now, replenishmentRetrieverUserId: waitingOwnerId, updatedAt: now, version: sql`${shortPickLines.version} + 1`,
       }).where(eq(shortPickLines.id, lineId));
       await tx.update(orderCases).set({ updatedAt: now, version: sql`${orderCases.version} + 1` }).where(eq(orderCases.id, caseId));
       await tx.insert(caseEvents).values({ caseId, shortPickLineId: lineId, actorUserId: auth.user.id, eventType: "REPLENISHMENT_WAITING",
-        details: { previousState: current, state: "WAITING", note, namedRetrieverUserId: waitingOwnerId, casePhase: record.phase } });
+        details: { previousState: current, previousRetrievalState: line.retrievalState, state: "WAITING", sku: line.sku, note, namedRetrieverUserId: waitingOwnerId, casePhase: record.phase } });
       await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "REPLENISHMENT_WAITING",
-        details: { caseId, lineId, previousState: current, state: "WAITING", note, namedRetrieverUserId: waitingOwnerId } });
+        details: { caseId, lineId, previousState: current, previousRetrievalState: line.retrievalState, state: "WAITING", sku: line.sku, note, namedRetrieverUserId: waitingOwnerId } });
+      await notifyStockUpdate(tx, auth, record, line, "REPLENISHMENT_WAITING", waitingOwnerId);
       const [waitingOwner] = waitingOwnerId ? await tx.select({ displayName: users.displayName }).from(users).where(eq(users.id, waitingOwnerId)).limit(1) : [];
       return { caseId, lineId, previousState: current, state: "WAITING" as const, at: now.toISOString(),
         note, ownerName: waitingOwner?.displayName ?? null, retrievalResponsibleUserId: line.retrievalResponsibleUserId, retrievalLocation: null,
         nextAction: "COMPLETE_REPLENISHMENT_AND_ASSIGN_RETRIEVAL" as const };
     }
-    // COMPLETED materializes a PENDING physical-retrieval obligation without
-    // touching the main line state or inventing a discovered location. An
-    // completed physical retrieval (RETRIEVED) stays finished.
-    if (line.retrievalState === "RETRIEVED") {
-      throw new CaseApiError("REPLENISHMENT_FORBIDDEN", "A completed physical retrieval already exists for this line", 409, { current, requested: input.state });
+    // The pickup point and its assignment are committed together, before notifying the retriever.
+    const discoveredLocation = input.pickup?.kind === "ORIGINAL" ? null
+      : input.pickup?.kind === "DIFFERENT" ? input.pickup.location : line.discoveredLocation;
+    if (input.pickup?.kind === "DIFFERENT" && discoveredLocation === normalizeWarehouseLocation(line.originalLocation)) {
+      throw new CaseApiError("INVALID_INPUT", "Use the original location option", 400);
     }
-    const derived = await deriveCompletionOwner(tx, record, line, explicitTarget);
+    const changedLocation = discoveredLocation !== line.discoveredLocation;
+    if (changedLocation && !hasAuthPermission(auth, "REPORT_NEW_LOCATION")) {
+      throw new CaseApiError("CASE_ACCESS_DENIED", "Cannot change the pickup location", 403);
+    }
+    const derived = await deriveCompletionOwner(tx, record, line, input.retrieverUserId);
     const ownerId = derived.ownerId;
     const manualAssignment = derived.manualAssignment;
     const reusePrevious = derived.reusedPreviousOwner;
+    // Legacy clients may send a bin in a note. Never let it override a structured choice
+    // or change the pickup point for a user without location reporting permission.
+    const useReplenishmentNoteLocation = !input.pickup && hasAuthPermission(auth, "REPORT_NEW_LOCATION");
     const retrievalLocation = resolveRetrievalLocation({
-      ...line, replenishmentState: "COMPLETED", replenishmentNote: note, replenishmentAt: now,
+      ...line, discoveredLocation, useReplenishmentNoteLocation,
+      replenishmentState: "COMPLETED", replenishmentNote: note, replenishmentAt: now,
     });
+    const locationDetails = { sku: line.sku, retrievalLocation, originalLocation: line.originalLocation,
+      discoveredLocation, previousDiscoveredLocation: line.discoveredLocation, useReplenishmentNoteLocation };
     await tx.update(shortPickLines).set({
-      replenishmentState: "COMPLETED", replenishmentNote: note, replenishmentActorUserId: auth.user.id,
+      ...(changedLocation ? { discoveredLocation, discoveredByUserId: discoveredLocation ? auth.user.id : null,
+        discoveredAt: discoveredLocation ? now : null } : {}),
+      replenishmentState: "COMPLETED", replenishmentNote: note, useReplenishmentNoteLocation, replenishmentActorUserId: auth.user.id,
       replenishmentAt: now, replenishmentRetrieverUserId: ownerId,
       retrievalState: "PENDING",
       retrievalResponsibleUserId: ownerId,
@@ -416,8 +490,7 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
       details: { previousState: current, state: "COMPLETED", note, namedRetrieverUserId: ownerId,
         reusedPreviousOwner: reusePrevious === true, manualAssignment,
         retrievalResponsibleUserId: ownerId, previousRetrievalResponsibleUserId: line.retrievalResponsibleUserId,
-        retrievalLocation, physicalLocation: record.physicalLocation, originalLocation: line.originalLocation,
-        ...(line.discoveredLocation ? { discoveredLocation: line.discoveredLocation } : {}),
+        ...locationDetails, physicalLocation: record.physicalLocation,
         casePhase: record.phase } });
     // Every fresh completion assigns the retrieval: RETRIEVAL_ASSIGNED carries
     // the manual source for explicit or reused STAGED names, else the
@@ -428,7 +501,7 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
         source: manualAssignment ? MANUAL_RETRIEVAL_ASSIGNMENT_SOURCE : "REPLENISHMENT_COMPLETION",
         replenishmentCompletion: true, previousPhase: line.state, newPhase: line.state } });
     await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "REPLENISHMENT_COMPLETED",
-      details: { caseId, lineId, previousState: current, state: "COMPLETED", note, namedRetrieverUserId: ownerId } });
+      details: { caseId, lineId, ...locationDetails, previousState: current, state: "COMPLETED", note, namedRetrieverUserId: ownerId } });
     await tx.insert(auditLog).values({ actorUserId: auth.user.id, action: "RETRIEVAL_ASSIGNED",
       details: { caseId, lineId, responsibleUserId: ownerId, previousUserId: line.retrievalResponsibleUserId,
         casePhase: record.phase, source: manualAssignment ? MANUAL_RETRIEVAL_ASSIGNMENT_SOURCE : "REPLENISHMENT_COMPLETION" } });
@@ -438,8 +511,7 @@ export async function recordReplenishment(auth: AuthContext, caseId: string, lin
       await insertResponsibilityNotification(tx, { recipientUserId: finalOwnerId, type: "RESPONSIBILITY_RETRIEVAL_ASSIGNED",
         caseId, shortPickLineId: lineId,
         payload: { orderNumber: record.orderNumber, replenished: true, reassigned: line.retrievalResponsibleUserId !== finalOwnerId,
-          retrievalLocation, location: retrievalLocation, physicalLocation: record.physicalLocation, originalLocation: line.originalLocation,
-          ...(line.discoveredLocation ? { discoveredLocation: line.discoveredLocation } : {}),
+          ...locationDetails, location: retrievalLocation, physicalLocation: record.physicalLocation,
           casePhase: record.phase } });
     }
     return { caseId, lineId, previousState: current, state: "COMPLETED" as const, at: now.toISOString(),

@@ -15,7 +15,7 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "RESPONSIBILITY_NEW_LOCATION", "RESPONSIBILITY_CASE_REOPENED",
   "NEW_SHORT_PICK", "CHECK_CLAIMED", "NEW_LOCATION", "TROUBLESHOOTER_MESSAGE",
   "UNRESOLVED_OVER_THRESHOLD", "CASE_RESOLVED", "CHECK_RESOLVED_EXTERNALLY", "ORDER_STAGED",
-  "PROFILE_PHOTO_APPROVAL_REQUIRED", "RETRIEVAL_FAILED",
+  "PROFILE_PHOTO_APPROVAL_REQUIRED", "RETRIEVAL_FAILED", "REPLENISHMENT_WAITING", "LINE_NO_STOCK",
 ]);
 export const notificationPreferenceKeyEnum = pgEnum("notification_preference_key", [
   "NEW_SHORT_PICK", "CHECK_CLAIMED", "NEW_LOCATION", "TROUBLESHOOTER_MESSAGE",
@@ -182,6 +182,7 @@ export const shortPickLines = pgTable("short_pick_lines", {
   retrievedAt: timestamp("retrieved_at", { withTimezone: true }),
   replenishmentState: text("replenishment_state").notNull().default("NONE"),
   replenishmentNote: text("replenishment_note"),
+  useReplenishmentNoteLocation: boolean("use_replenishment_note_location").notNull().default(true),
   replenishmentActorUserId: uuid("replenishment_actor_user_id").references(() => users.id),
   replenishmentAt: timestamp("replenishment_at", { withTimezone: true }),
   replenishmentRetrieverUserId: uuid("replenishment_retriever_user_id").references(() => users.id),

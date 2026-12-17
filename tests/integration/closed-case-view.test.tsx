@@ -65,7 +65,7 @@ describe("DeepCaseView closed read-only rendering", () => {
     expect(html).toContain("SKU-1");
     expect(html).toContain("Picker One");
     expect(html).toContain("Checker Two");
-    expect(html).toContain("Replenishment waiting");
+    expect(html).toContain("Waiting for replenishment");
     expect(html).toContain("Retrieve the item");
     expect(html).toContain("Awaiting retrieval");
     expect(html).toContain("resolved earlier");

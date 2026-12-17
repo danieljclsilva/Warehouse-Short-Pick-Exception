@@ -146,6 +146,8 @@ const pushTitleKeys: Record<string, MessageKey> = {
   CHECK_RESOLVED_EXTERNALLY: "notificationCheckResolvedExternally",
   ORDER_STAGED: "notificationOrderStaged",
   RETRIEVAL_FAILED: "notificationRetrievalFailed",
+  REPLENISHMENT_WAITING: "notificationReplenishmentWaiting",
+  LINE_NO_STOCK: "notificationNoStock",
   PROFILE_PHOTO_APPROVAL_REQUIRED: "notificationPhotoApprovalRequired",
 };
 

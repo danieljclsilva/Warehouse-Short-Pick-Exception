@@ -41,7 +41,7 @@ function requireManager(auth: AuthContext) {
 export const operationsDashboardQuerySchema = paginationQuerySchema.extend({
   closedPage: z.coerce.number().int().min(1).max(10_000).default(1),
   q: z.string().trim().max(120).default(""),
-  action: z.enum(["ALL", "UNCLAIMED", "FAILED", "UNASSIGNED", "OVERDUE"]).default("ALL"),
+  action: z.enum(["ALL", "UNCLAIMED", "WAITING", "FAILED", "UNASSIGNED", "OVERDUE"]).default("ALL"),
   phase: z.enum(["ALL", "PICKING", "STAGED"]).default("ALL"),
   sort: z.enum(["OLDEST", "NEWEST", "ORDER"]).default("OLDEST"),
 });
@@ -74,8 +74,9 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
     UNCLAIMED: sql`exists (
       select 1 from ${shortPickLines} join ${checkTasks} on ${checkTasks.shortPickLineId} = ${shortPickLines.id}
       where ${openLine} and ${shortPickLines.state} = 'OPEN' and ${checkTasks.status} = 'AVAILABLE'
-        and not (${pendingRetrieval})
+        and ${shortPickLines.replenishmentState} <> 'WAITING' and not (${pendingRetrieval})
     )`,
+    WAITING: sql`exists (select 1 from ${shortPickLines} where ${openLine} and ${shortPickLines.replenishmentState} = 'WAITING')`,
     FAILED: sql`exists (select 1 from ${shortPickLines} where ${openLine} and ${shortPickLines.retrievalState} = 'FAILED')`,
     UNASSIGNED: and(eq(orderCases.phase, "STAGED"), or(
       sql`${orderCases.currentCaseResponsibleUserId} is null`,
@@ -144,7 +145,7 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
     const lineProjections = projectLines({ orderNumber: row.orderNumber, phase: row.phase, lines: ownLines, checks: ownChecks, names });
     const aggregate = aggregateCaseDisplayStatus(row.phase, ownLines.map((line) => ({ id: line.id, state: line.state, retrievalState: line.retrievalState, replenishmentState: line.replenishmentState })), lineProjections);
     const currentIssue = aggregate === "WAITING_RETRIEVAL" || aggregate === "RETRIEVING" ? "RETRIEVAL_PENDING" : aggregate;
-    const checkingCount = ownLines.filter((line) => line.state === "CHECKING"
+    const checkingCount = ownLines.filter((line) => line.state === "CHECKING" && line.replenishmentState !== "WAITING"
       && !(line.replenishmentState === "COMPLETED" && (line.retrievalState === "PENDING" || line.retrievalState === "IN_PROGRESS" || line.retrievalState === "FAILED"))).length;
     const openLineCount = ownLines.filter((line) => !terminalStates.has(line.state)).length;
     const missingCount = ownLines.filter((line) => !terminalStates.has(line.state)).reduce((total, line) => total + line.missingQuantity, 0);
@@ -154,7 +155,8 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
       : elapsedWorkingMinutesValue >= caseConfiguration.ATTENTION_THRESHOLD_MINUTES ? "ATTENTION"
         : elapsedWorkingMinutesValue >= caseConfiguration.WARNING_THRESHOLD_MINUTES ? "WARNING" : "NORMAL";
     const participantNames = (people: Array<string | null>) => [...new Set(people.flatMap(id => id && names.has(id) ? [names.get(id)!] : []))];
-    const checkerNames = participantNames(ownChecks.filter(task => task.status === "CLAIMED" || task.status === "ASSIGNED")
+    const checkingLines = new Set(lineProjections.filter(line => line.nextActionCode === "COMPLETE_CHECK").map(line => line.lineId));
+    const checkerNames = participantNames(ownChecks.filter(task => checkingLines.has(task.shortPickLineId) && (task.status === "CLAIMED" || task.status === "ASSIGNED"))
       .map(task => task.assignedToUserId ?? task.claimedByUserId));
     const retrieverNames = participantNames(ownLines.filter(hasPendingRetrievalObligation).map(line => line.retrievalResponsibleUserId));
     return { ...row, checkerNames, retrieverNames, pickerName: row.pickingUserId ? names.get(row.pickingUserId) ?? null : null,
@@ -171,7 +173,7 @@ export async function getOperationsDashboard(auth: AuthContext, options: z.input
   const openLineFilter = and(activePhase, notInArray(shortPickLines.state, ["RESOLVED", "CANCELLED"]));
   // Completed replenishment preserves main CHECKING but hides it from the check
   // queue while its retrieval obligation is PENDING/IN_PROGRESS/FAILED.
-  const guardedCheckingFilter = and(openLineFilter, eq(shortPickLines.state, "CHECKING"),
+  const guardedCheckingFilter = and(openLineFilter, eq(shortPickLines.state, "CHECKING"), ne(shortPickLines.replenishmentState, "WAITING"),
     sql`not (${shortPickLines.replenishmentState} = 'COMPLETED' and ${shortPickLines.retrievalState} in ('PENDING', 'IN_PROGRESS', 'FAILED'))`);
   // Pinned-threshold fallback mirrors normalizeConfigurationValues: stored rows merge over
   // CONFIGURATION_DEFAULTS, so a missing/non-numeric CRITICAL_THRESHOLD_MINUTES reads as the default (15).

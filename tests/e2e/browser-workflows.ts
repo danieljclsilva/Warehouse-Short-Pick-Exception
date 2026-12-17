@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getMessages, supportedLocales, translate } from "../../src/i18n/messages";
 import { chromium, type Page } from "playwright-core";
 
 type Account = { identifier: string; userId: string };
@@ -66,8 +67,8 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     assert.ok(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await snapshot(page, name);
   }
-  const create = async (page: Page, orderNumber: string) => {
-    const res = await page.request.post("/api/cases", { data: { orderNumber, firstLine: { location: "03.AA.1", sku: "ORIGINAL", quantity: 1 } } });
+  const create = async (page: Page, orderNumber: string, sku = "ORIGINAL") => {
+    const res = await page.request.post("/api/cases", { data: { orderNumber, firstLine: { location: "03.AA.1", sku, quantity: 1 } } });
     assert.equal(res.status(), 201);
     return (await res.json()).case as { id: string };
   };
@@ -340,6 +341,135 @@ export async function runBrowserTests(baseURL: string, picker: Account, checker:
     await button(mobile, "Confirm retrieved").click();
     await line.getByText("Retrieved", { exact: true }).waitFor();
     console.log("[browser] single pickup location, failed pickup removal, reload and later confirmation passed");
+    const stockCase = await create(mobile, "341155", "A-17");
+    const more = await mobile.request.post(`/api/cases/${stockCase.id}/lines`, {
+      data: { location: "27.JB.5", sku: "B-42", quantity: 3 },
+    });
+    assert.equal(more.status(), 201);
+    const stockUrl = "/?case=" + stockCase.id;
+    await ops.goto(stockUrl);
+    const firstLine = ops.locator("#case-drawer-detail [data-line-id]").filter({ hasText: "A-17" });
+    const secondLine = ops.locator("#case-drawer-detail [data-line-id]").filter({ hasText: "B-42" });
+    await firstLine.waitFor();
+    await snapshot(ops, "stock-actions");
+    await firstLine.getByRole("button", { name: "Waiting for replenishment" }).click();
+    await firstLine.getByText("Add a note (optional)").click();
+    await firstLine.locator("textarea").fill("Truck due soon");
+    await button(ops, "Mark as waiting").click();
+    await firstLine.getByText("On hold").waitFor();
+    await mobile.goto(stockUrl);
+    const pickerLine = mobile.locator("[data-line-id]").filter({ hasText: "A-17" });
+    await pickerLine.getByText(/Waiting for replenishment.*Truck due soon/).waitFor();
+    assert.equal(await pickerLine.getByRole("button").count(), 0);
+    await snapshot(mobile, "stock-waiting");
+    await ops.goto("/");
+    await ops.getByLabel("Filter by action").selectOption("WAITING");
+    const heldOrder = ops.getByRole("button").filter({ hasText: "341155" }).filter({ hasText: "Waiting for replenishment" });
+    await heldOrder.click();
+    await firstLine.getByRole("button", { name: "Replenished" }).click();
+    assert.ok(await firstLine.getByRole("radio", { name: /Original location.*03.AA.1/ }).isChecked());
+    await button(ops, "Send pickup").click();
+    await pickerLine.getByText("Collect from 03.AA.1").waitFor();
+    assert.doesNotMatch(await pickerLine.innerText(), /Truck due soon/);
+    await secondLine.getByRole("button", { name: "Replenished" }).click();
+    await secondLine.getByRole("radio", { name: "Different location" }).check();
+    const locationInput = secondLine.locator('input:not([type=radio])').first();
+    assert.ok(await button(ops, "Send pickup").isDisabled());
+    await locationInput.fill("27jb5");
+    await secondLine.getByText("Select the original location above.").waitFor();
+    await locationInput.fill("44hb5");
+    await locationInput.blur();
+    await secondLine.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await snapshot(ops, "replenished-desktop");
+    await ops.setViewportSize({ width: 390, height: 844 });
+    await secondLine.evaluate(el => el.scrollIntoView({ block: "center" }));
+    assert.ok(await secondLine.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await snapshot(ops, "replenished-mobile");
+    await button(ops, "Send pickup").click();
+    const otherLine = mobile.locator("[data-line-id]").filter({ hasText: "B-42" });
+    await otherLine.getByText("Collect from 44.HB.5").waitFor();
+    await firstLine.getByRole("button", { name: "No stock" }).click();
+    const dialog = ops.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await firstLine.getByRole("button", { name: "No stock" }).click();
+    await dialog.getByText(/No stock left for A-17/).waitFor();
+    await snapshot(ops, "no-stock-confirm");
+    await dialog.getByRole("button", { name: "Resolve line" }).click();
+    await firstLine.getByText("Resolved · No stock").waitFor();
+    await mobile.reload();
+    await pickerLine.getByText("Resolved · No stock").waitFor();
+    assert.equal(await pickerLine.getByRole("button").count(), 0);
+    await otherLine.getByText("Collect from 44.HB.5").waitFor();
+    await pickerLine.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await snapshot(mobile, "no-stock-picker");
+    await mobile.goto("/?section=notifications");
+    const noStockAlert = mobile.locator("article").filter({ hasText: "No stock left. No pickup needed." });
+    assert.match(await noStockAlert.innerText(), /341155[\s\S]*A-17/);
+    await noStockAlert.getByRole("button", { name: "Open", exact: true }).click();
+    await pickerLine.getByText("Resolved · No stock").waitFor();
+    const supervisor = await login(leader, true);
+    await supervisor.setViewportSize({ width: 320, height: 640 });
+    for (const [index, locale] of supportedLocales.entries()) {
+      const { messages } = getMessages(locale);
+      if (locale !== "en") {
+        for (const key of ["replenishmentWaitingOption", "markWaiting", "replenishmentCompletedOption", "pickupOriginal",
+          "pickupDifferent", "sendPickup", "noStockAction", "noStockConfirm", "badgeNoStock", "notificationNoStock",
+          "notificationReplenishmentWaiting"] as const) {
+          assert.notEqual(messages[key], getMessages("en").messages[key], locale + " missing " + key);
+        }
+      }
+      for (const user of [supervisor, mobile]) {
+        const updated = await user.request.patch("/api/profile", { data: { preferredLanguage: locale } });
+        assert.ok(updated.ok());
+      }
+      const order = String(341156 + index);
+      const item = await create(mobile, order, "C-23");
+      const url = "/?case=" + item.id;
+      await supervisor.goto(url);
+      await supervisor.locator(`html[lang="${locale}"]`).waitFor();
+      const product = supervisor.locator("#case-drawer-detail [data-line-id]").filter({ hasText: "C-23" });
+      const action = (name: string) => product.getByRole("button", { name, exact: true });
+      const fits = async () => assert.ok(await product.evaluate(el => el.scrollWidth <= el.clientWidth + 1), locale + " overflow");
+      await action(messages.replenishmentWaitingOption).waitFor();
+      await fits();
+      await snapshot(supervisor, "stock-actions-" + locale);
+      await action(messages.replenishmentWaitingOption).click();
+      await action(messages.markWaiting).click();
+      await product.getByText(messages.badgeOnHold, { exact: true }).waitFor();
+      await mobile.goto(url);
+      const picking = mobile.locator("[data-line-id]").filter({ hasText: "C-23" });
+      await picking.getByText(messages.replenishmentStateWAITING).first().waitFor();
+      assert.equal(await picking.getByRole("button").count(), 0);
+      await action(messages.replenishmentCompletedOption).click();
+      assert.equal(await supervisor.getByText(messages.replenishmentWaitingSaved).count(), 0);
+      const original = translate(messages, "pickupOriginal", { location: "03.AA.1" });
+      assert.ok(await product.getByRole("radio", { name: original }).isChecked());
+      await product.getByRole("radio", { name: messages.pickupDifferent }).check();
+      const scan = product.locator("input:not([type=radio])").first();
+      await scan.fill("11cc1");
+      await scan.blur();
+      await fits();
+      await product.evaluate(el => el.scrollIntoView({ block: "center" }));
+      await snapshot(supervisor, "stock-ready-" + locale);
+      await action(messages.sendPickup).click();
+      await product.getByText("11.CC.1").waitFor();
+      await mobile.reload();
+      await picking.getByText(translate(messages, "collectFrom", { location: "11.CC.1" })).waitFor();
+      await action(messages.noStockAction).click();
+      const confirm = supervisor.getByRole("alertdialog");
+      await confirm.getByText(translate(messages, "noStockPrompt", { sku: "C-23", location: "11.CC.1" })).waitFor();
+      await snapshot(supervisor, "no-stock-confirm-" + locale);
+      await confirm.getByRole("button", { name: messages.noStockConfirm }).click();
+      await product.getByText(messages.badgeNoStock).waitFor();
+      await mobile.reload();
+      await picking.getByText(messages.badgeNoStock).waitFor();
+      assert.equal(await picking.getByRole("button").count(), 0);
+      await mobile.goto("/?section=notifications");
+      const alerts = mobile.locator("article").filter({ hasText: order }).filter({ hasText: "C-23" });
+      await alerts.filter({ hasText: messages.notificationNoStock }).first().waitFor();
+      await alerts.filter({ hasText: messages.notificationReplenishmentWaiting }).first().waitFor();
+      console.log("[browser] " + locale + " stock actions, pickup location, resolution and picker alerts passed");
+    }
     assert.deepEqual(errors, []);
     console.log("[browser] timeline, reports and console checks passed");
   } finally { await browser.close(); }

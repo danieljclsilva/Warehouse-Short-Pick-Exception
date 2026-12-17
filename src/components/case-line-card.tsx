@@ -12,6 +12,8 @@ export type SharedTranslator = (key: MessageKey, values?: Record<string, string>
 
 export type SharedCaseLine = {
   id: string;
+  version?: number;
+  resolutionCode?: string | null;
   location: string;
   sku: string;
   quantity: number;
@@ -41,11 +43,13 @@ export type SharedLineProjection = {
 
 export type SharedLineActions = {
   canRecordReplenishment: boolean;
+  canResolveStock?: boolean;
   canRetrieve: boolean;
   canReportLocation: boolean;
   canRequestCheck?: boolean;
   busyId: string;
-  onSaved: () => void | Promise<void>;
+  onStockActionStart?: () => void;
+  onSaved: (message: string) => void | Promise<void>;
   onRetrieve: (lineId: string, result: "RETRIEVED" | "FAILED") => void;
   onRequestCheck?: (lineId: string) => void | Promise<void>;
   reportForm: (lineId: string) => React.ReactNode;
@@ -76,7 +80,7 @@ export function SharedCaseLineCard({
   deliveryLocation?: string | null;
   additionalDetails?: React.ReactNode;
 }) {
-  const status = lineStatus(line, projections);
+  const status = line.resolutionCode === "NO_STOCK" ? "NO_STOCK" : lineStatus(line, projections);
   const projection = projections.get(line.id);
   const replenishment = (projection?.replenishment?.state ?? line.replenishmentState ?? "NONE").toUpperCase();
   const replenishmentNote = projection?.replenishment?.note ?? line.replenishmentNote ?? null;
@@ -92,9 +96,11 @@ export function SharedCaseLineCard({
   const pickup = line.retrievalLocation ?? line.discoveredLocation ?? line.location;
   const dropOff = casePhase === "STAGED" && deliveryLocation
     ? <p className="retrieval-instructions">{tr("retrievalDropOff", { location: deliveryLocation })}</p> : null;
-  const showWriter = actions.canRecordReplenishment && !isTerminal;
+  const waiting = replenishment === "WAITING" && !isTerminal;
+  const showWriter = (actions.canRecordReplenishment || actions.canResolveStock) && !isTerminal;
+  const report = actions.canReportLocation && !isTerminal && !waiting && actions.reportForm(line.id);
   const requestCheck = !isTerminal && (actions.canRequestCheck ?? false) && projection?.nextActionCode === "REQUEST_CHECK"
-    && line.state === "OPEN" && replenishment !== "COMPLETED";
+    && line.state === "OPEN" && replenishment === "NONE";
   return (
     <div className={retrievalPending ? "retrieval-line" : undefined}>
       <div className="shared-case-line-heading">
@@ -104,9 +110,9 @@ export function SharedCaseLineCard({
         </div>
         <CaseStatusBadge kind="line" status={status} retrievalState={line.retrievalState} tr={tr} />
       </div>
-      {!retrievalPending && line.discoveredLocation ? <p className="case-discovered-location">{tr("newLocation" as MessageKey)}: <strong className="work-card-identifier">{line.discoveredLocation}</strong></p> : null}
-      {line.responsibleName && !line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr(line.state === "CHECKING" ? "checkerByName" : "ownerByName", { name: line.responsibleName })}</span></p> : null}
-      {!reported && line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr("retrieverByName", { name: line.retrievalResponsibleName })}</span></p> : null}
+      {!retrievalPending && !waiting && status !== "NO_STOCK" && line.discoveredLocation ? <p className="case-discovered-location">{tr("newLocation" as MessageKey)}: <strong className="work-card-identifier">{line.discoveredLocation}</strong></p> : null}
+      {!waiting && line.responsibleName && !line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr(line.state === "CHECKING" ? "checkerByName" : "ownerByName", { name: line.responsibleName })}</span></p> : null}
+      {!waiting && !reported && line.retrievalResponsibleName ? <p><span className="responsible-badge">{tr("retrieverByName", { name: line.retrievalResponsibleName })}</span></p> : null}
       {additionalDetails}
       {replenishment !== "NONE" ? <p className="replenishment-badge" data-state={replenishment}>{tr(`replenishmentState${replenishment}` as MessageKey)}{!retrievalPending && replenishmentNote ? ` · ${replenishmentNote}` : ""}{replenishmentActor ? ` · ${replenishmentActor}` : ""}</p> : null}
       {retrievalPending && (reported || line.discoveredLocation || replenishmentNote) && (
@@ -118,10 +124,16 @@ export function SharedCaseLineCard({
           {replenishmentNote && <p>{tr("replenishmentNoteLabel")}: {replenishmentNote}</p>}
         </details>
       )}
-      {showRetrievalNotRequired && retrieval === "NOT_REQUIRED" && casePhase !== "STAGED" ? <p className="retrieval-badge" data-state="NOT_REQUIRED">{tr("retrievalNotRequired")}</p> : null}
+      {showRetrievalNotRequired && !showWriter && !waiting && !isTerminal && retrieval === "NOT_REQUIRED" && casePhase !== "STAGED" ? <p className="retrieval-badge" data-state="NOT_REQUIRED">{tr("retrievalNotRequired")}</p> : null}
       {showWriter ? (
-        <ReplenishmentForm tr={tr} caseId={caseId} lineId={line.id} location={line.discoveredLocation ?? line.location} currentState={replenishment} compact onSaved={actions.onSaved} />
-      ) : null}
+        <ReplenishmentForm key={line.version} tr={tr} caseId={caseId} lineId={line.id} sku={line.sku}
+          location={line.location} discoveredLocation={line.discoveredLocation} pickupLocation={pickup} version={line.version}
+          currentState={replenishment} canRecord={actions.canRecordReplenishment}
+          canResolve={Boolean(actions.canResolveStock)} canReportLocation={actions.canReportLocation}
+          onStockActionStart={actions.onStockActionStart} onSaved={actions.onSaved}>
+          {report}
+        </ReplenishmentForm>
+      ) : report}
       {requestCheck && actions.onRequestCheck ? (
         <div className="check-card-actions">
           <button className="secondary-button" type="button" disabled={Boolean(actions.busyId)} onClick={() => void actions.onRequestCheck?.(line.id)}>{tr("requestAnotherCheck")}</button>
@@ -141,7 +153,6 @@ export function SharedCaseLineCard({
           <button className="primary-button" type="button" disabled={Boolean(actions.busyId)} onClick={() => actions.onRetrieve(line.id, "RETRIEVED")}>{tr("confirmRetrieved")}</button>
         </div>
       </>}
-      {actions.canReportLocation && !isClosed && actions.reportForm(line.id)}
     </div>
   );
 }

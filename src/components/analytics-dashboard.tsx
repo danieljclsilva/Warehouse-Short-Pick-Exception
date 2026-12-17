@@ -108,7 +108,7 @@ type FilterState = AnalyticsFilterState;
 type Props = { tr: Translate; locale: Locale; canExport: boolean };
 
 const phaseLabelKeys: Record<string, MessageKey> = { PICKING: "analyticsPhasePicking", STAGED: "analyticsPhaseStaged", CLOSED: "analyticsPhaseClosed" };
-const resolutionLabelKeys: Record<string, MessageKey> = { FOUND: "analyticsResolutionFound", NOT_FOUND: "analyticsResolutionNotFound", WRONG_LOCATION: "analyticsResolutionWrongLocation", OTHER: "analyticsResolutionOther" };
+const resolutionLabelKeys: Record<string, MessageKey> = { NO_STOCK: "noStockAction", FOUND_AT_ORIGINAL: "analyticsResolutionFoundAtOriginal", FOUND: "analyticsResolutionFound", NOT_FOUND: "analyticsResolutionNotFound", WRONG_LOCATION: "analyticsResolutionWrongLocation", OTHER: "analyticsResolutionOther" };
 const sourceLabelKeys: Record<string, MessageKey> = { PICKER_REPORT: "analyticsSourcePickerReport", TL_MANUAL: "analyticsSourceTlManual", ASSISTANT_MANUAL: "analyticsSourceAssistantManual", MANAGER_MANUAL: "analyticsSourceManagerManual", ADMIN_MANUAL: "analyticsSourceAdminManual" };
 
 function enumLabel(value: string, labels: Record<string, MessageKey>, tr: Translate) {

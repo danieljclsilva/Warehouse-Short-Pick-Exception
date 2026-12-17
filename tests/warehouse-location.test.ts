@@ -43,6 +43,7 @@ describe("retrieval locations", () => {
     discoveredLocation: null,
     discoveredAt: null,
     replenishmentState: "COMPLETED",
+    useReplenishmentNoteLocation: true,
     replenishmentNote: "NLVW/Pick/H.B/C Endcap - 4",
     replenishmentAt: new Date("2026-01-15T11:00:00Z"),
   };

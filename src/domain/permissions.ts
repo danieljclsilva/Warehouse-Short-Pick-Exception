@@ -95,3 +95,10 @@ export function hasHighPrivilegeAccess(role: Role, permissions: readonly string[
   if (role === "ADMIN" || role === "MANAGER" || role === "TEAM_LEADER") return true;
   return permissions.some((permission) => userAdministrationPermissions.has(permission as Permission));
 }
+
+/** Line disposition uses the same operational authority as administrative closure. */
+export function canResolveNoStock(user: { role: string; permissions: readonly string[] }) {
+  return ["ASSISTANT", "TEAM_LEADER", "MANAGER", "ADMIN"].includes(user.role)
+    && hasPermission(user.permissions, "VIEW_ALL_OPEN_CASES")
+    && hasPermission(user.permissions, "RESOLVE_CASE");
+}
