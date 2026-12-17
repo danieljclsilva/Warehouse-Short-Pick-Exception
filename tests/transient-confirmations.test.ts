@@ -6,12 +6,12 @@ const read = (relative: string) =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
 describe("transient action confirmations", () => {
-  it("retains replenishment success until dismissed, including across parent reload", () => {
+  it("passes the exact stock outcome to the parent notice across line reloads", () => {
     const form = read("../src/components/replenishment-form.tsx");
-    expect(form).not.toContain("setOpen(compact)");
-    expect(form).toContain('if (normalized === "COMPLETED" && !success) return null');
-    expect(form).toContain("await onSaved()");
-    expect(form).toContain('setSuccess(');
+    expect(form).toContain("await onSaved(message)");
+    for (const surface of ["operations-dashboard", "check-workflow", "picker-workflow"]) {
+      expect(read("../src/components/" + surface + ".tsx")).toMatch(/onSaved: async message => .*set(?:Action)?Notice\(message\)/);
+    }
   });
 
   it("auto-dismisses success notices while keeping errors sticky", () => {

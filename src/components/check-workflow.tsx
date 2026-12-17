@@ -58,6 +58,7 @@ type Props = {
   canRetrieve: boolean;
   canRetrieveForOthers?: boolean;
   canMessage: boolean;
+  canResolveStock?: boolean;
   canRecordReplenishment?: boolean;
   canReportLocation?: boolean;
   canViewAllOpenCases?: boolean;
@@ -126,7 +127,7 @@ function CheckSectionPager({ tr, page, meta, onPage }: {
   );
 }
 
-export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, canComplete, canAssign, canReassign, canRetrieve, canRetrieveForOthers = false, canMessage, canRecordReplenishment = false, canReportLocation = false, canViewAllOpenCases = false, focusedCaseId, focusedLineId = null, focusedNonce, onFocusConsumed, onFocusedClose }: Props) {
+export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, canComplete, canAssign, canReassign, canRetrieve, canRetrieveForOthers = false, canMessage, canResolveStock = false, canRecordReplenishment = false, canReportLocation = false, canViewAllOpenCases = false, focusedCaseId, focusedLineId = null, focusedNonce, onFocusConsumed, onFocusedClose }: Props) {
   const [available, setAvailable] = useState<Check[]>([]);
   const [mine, setMine] = useState<Check[]>([]);
   const [active, setActive] = useState<Check[]>([]);
@@ -394,7 +395,7 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
       lines={detail.lines.map((line) => {
         const open = detail.phase !== "CLOSED";
         const pendingRetrieval = hasPendingRetrievalObligation(line);
-        const ownCheck = canComplete && open && line.state === "CHECKING"
+        const ownCheck = canComplete && open && line.state === "CHECKING" && line.replenishmentState !== "WAITING"
           && !(line.replenishmentState === "COMPLETED" && pendingRetrieval)
           ? detail.checks.find((task) => task.shortPickLineId === line.id
             && (task.status === "CLAIMED" || task.status === "ASSIGNED")
@@ -405,8 +406,9 @@ export function CheckWorkflow({ userId, locale, tr, canViewAvailable, canClaim, 
         const reportable = canReportLocation && open && !["RESOLVED", "CANCELLED"].includes(line.state);
         const submitReportLocation = (lineId: string) => { void (async () => { setBusyId(lineId); setError(""); setNotice(""); try { const response = await fetch(`/api/cases/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(lineId)}/discovered-location`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ location: reportLocationValue.trim().toUpperCase() }), cache: "no-store" }); if (!response.ok) throw new Error(tr("reportLocationFailed")); setReportLocationLineId(null); setReportLocationValue(""); await load(); await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("reportLocationSaved")); } catch { setError(tr("reportLocationFailed")); } finally { setBusyId(""); } })(); };
         return <span key={line.id} data-line-id={line.id} ref={focusedLineId === line.id ? focusedLineRef : undefined} className="check-detail-line-anchor"><SharedCaseLineCard tr={tr} caseId={detail.id} casePhase={detail.phase} deliveryLocation={detail.physicalLocation} line={line} projections={new Map((rawProjections(detail) ?? []).map((entry) => [entry.lineId, { lineId: entry.lineId, displayStatus: entry.displayStatus ?? line.displayStatus ?? line.state, replenishment: (entry.replenishment ?? null) as { state: string; note: string | null; actorName: string | null } | null, nextActionCode: entry.nextActionCode ?? null, actionOwnerName: entry.actionOwnerName ?? null, blockingReasonCode: entry.blockingReasonCode ?? null }]))}
-          actions={{ canRecordReplenishment, canRetrieve: canRetrieveLine, canReportLocation, canRequestCheck: canAssign, busyId,
-            onSaved: async () => { await openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1); setNotice(tr("replenishmentSaved")); },
+          actions={{ canResolveStock, canRecordReplenishment, canRetrieve: canRetrieveLine, canReportLocation, canRequestCheck: canAssign, busyId,
+            onStockActionStart: () => setNotice(""),
+            onSaved: async message => { await Promise.all([load(), openDetails(detail.id, detailTimelineRef.current[detail.id] ?? 1)]); setNotice(message); },
             onRetrieve: (lineId, result) => { void mutate(lineId, `/api/cases/${detail.id}/lines/${lineId}/retrieve`, "POST", { result }); },
             onRequestCheck: (lineId) => { void mutate(lineId, `/api/cases/${detail.id}/lines/${lineId}/checks`, "POST", {}).then((saved) => { if (saved) setNotice(tr("requestCheckSaved")); }); },
             reportForm: (lineId) => (reportable ? (reportLocationLineId === line.id ? <SharedInlineLocationForm tr={tr} placeholder={tr("reportLocationPlaceholder")} value={reportLocationValue} onChange={setReportLocationValue} onSubmit={() => submitReportLocation(lineId)} /> : <button type="button" className="secondary-button" onClick={() => { setReportLocationLineId(line.id); setReportLocationValue(""); }}>{tr("reportLocationAction")}</button>) : null) }} />{ownCheck ? renderCompletion(ownCheck.id) : null}</span>;

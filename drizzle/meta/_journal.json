@@ -169,6 +169,13 @@
       "when": 1797271100117,
       "tag": "0023_retrieval_failure_alert",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797534925053,
+      "tag": "0024_line_stock_alerts",
+      "breakpoints": true
     }
   ]
 }

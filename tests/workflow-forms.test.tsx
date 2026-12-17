@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { getMessages, supportedLocales, translate, type Locale } from "@/i18n/messages";
 import { SharedCaseLineCard } from "@/components/case-line-card";
-import { ReplenishmentForm } from "@/components/replenishment-form";
 
 const trFor = (locale: Locale) => {
   const { messages } = getMessages(locale);
@@ -43,14 +42,16 @@ describe("workflow forms corrections", () => {
         tr, caseId: "case-1", casePhase: "PICKING", line: line(), projections: new Map(), actions: idleActions({ canRecordReplenishment: true }),
       }),
     );
-    // Compact placement renders collapsed; the grant gates the action button.
-    expect(granted).toContain(tr("replenishmentAction"));
+    // Both actions are visible without opening a generic status menu.
+    expect(granted).toContain(tr("replenishmentWaitingOption"));
+    expect(granted).toContain(tr("replenishmentCompletedOption"));
     const denied = renderToString(
       createElement(SharedCaseLineCard, {
         tr, caseId: "case-1", casePhase: "PICKING", line: line(), projections: new Map(), actions: idleActions({ canRecordReplenishment: false }),
       }),
     );
-    expect(denied).not.toContain(tr("replenishmentAction"));
+    expect(denied).not.toContain(tr("replenishmentWaitingOption"));
+    expect(denied).not.toContain(tr("replenishmentCompletedOption"));
   });
 
   it("acknowledges failure once and keeps later confirmation behind a disclosure", () => {
@@ -146,10 +147,15 @@ describe("workflow forms corrections", () => {
     expect(completed).not.toContain("Request another check");
   });
 
-  it("keeps the completed success visible across the COMPLETED prop change (no early return before notice)", () => {
-    const source = read("../src/components/replenishment-form.tsx");
-    expect(source).toContain('if (normalized === "COMPLETED" && !success) return null');
-    expect(source).not.toMatch(/if \(normalized === "COMPLETED"\) return null/);
+  it("allows leaders to correct a completed replenishment without creating another pickup", () => {
+    const tr = trFor("en");
+    const html = renderToString(createElement(SharedCaseLineCard, {
+      tr, caseId: "case-1", casePhase: "PICKING", line: line({ replenishmentState: "COMPLETED", retrievalState: "PENDING" }),
+      projections: new Map(), actions: idleActions({ canResolveStock: true }),
+    }));
+    expect(html).toContain(tr("noStockAction"));
+    expect(html).not.toContain(tr("replenishmentCompletedOption"));
+    expect(html).not.toContain(tr("replenishmentWaitingOption"));
   });
 
   it("form posts note + retrieverUserId against the paginated directory, without the admin list", () => {
@@ -204,16 +210,15 @@ describe("workflow forms corrections", () => {
     }
   });
 
-  it("renders the note textarea and retriever selector labels server-side", () => {
-    for (const locale of supportedLocales) {
-      const tr = trFor(locale);
-      const html = renderToString(
-        createElement(ReplenishmentForm, { tr, caseId: "case-1", lineId: "line-1", currentState: "NONE", onSaved: () => {} }),
-      );
-      expect(html).toContain(tr("replenishmentNoteLabel"));
-      expect(html).toContain(tr("replenishmentRetrieverLabel"));
-      expect(html).toContain('maxLength="500"');
-    }
+  it.each(supportedLocales)("shows no-stock resolution without any collection actions (%s)", locale => {
+    const tr = trFor(locale);
+    const html = renderToString(createElement(SharedCaseLineCard, {
+      tr, caseId: "case-1", casePhase: "PICKING", line: line({ state: "RESOLVED", resolutionCode: "NO_STOCK" }),
+      projections: new Map(), actions: idleActions({ canResolveStock: true, canRetrieve: true }),
+    }));
+    expect(html).toContain(tr("badgeNoStock"));
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain(tr("confirmRetrieved"));
   });
 
   it("renders projection note/actor metadata on the line badge", () => {

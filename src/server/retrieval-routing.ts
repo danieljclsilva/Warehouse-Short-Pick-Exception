@@ -257,7 +257,7 @@ export async function rerouteCaseRetrievals(tx: RetrievalTx, args: RerouteArgs):
   for (const line of lines) {
     if (args.lineIds && !args.lineIds.includes(line.id)) continue;
     if (line.retrievalState !== "PENDING" && line.retrievalState !== "FAILED") continue;
-    if (line.state === "RESOLVED" || line.state === "CANCELLED") continue;
+    if (line.state === "RESOLVED" || line.state === "CANCELLED" || line.replenishmentState === "WAITING") continue;
     const ownerId = await resolveRetrievalOwner(tx, { caseRecord: args.caseRecord, lineId: line.id, config });
     // Explicit manager assignments survive STAGED rederives while the marked
     // owner stays eligible, regardless of the recomputed owner. PICKING never

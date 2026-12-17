@@ -34,7 +34,7 @@ export function normalizeOrderNumber(value: string) {
 
 export type NextActionCode = "CLAIM_CHECK" | "COMPLETE_CHECK" | "REQUEST_CHECK" | "RETRIEVE" | "ASSIGN_RETRIEVAL" | "STAGE_ORDER" | "REPLENISH" | "RESOLVE" | "WAIT" | "NONE";
 export type BlockingReasonCode = "CAPACITY_REACHED" | "CHECK_CLAIMED" | "AWAITING_RETRIEVAL" | "RETRIEVAL_UNASSIGNED" | "AWAITING_REPLENISHMENT" | "NO_ACTIVE_CHECK" | "CASE_CLOSED" | null;
-export type LineDisplayStatus = "OPEN" | "CHECKING" | "FOUND" | "FOUND_AT_ORIGINAL" | "WAITING_RETRIEVAL" | "RETRIEVING" | "RETRIEVAL_FAILED" | "RETRIEVAL_UNASSIGNED" | "RETRIEVED" | "NOT_FOUND" | "WRONG_LOCATION" | "TROUBLESHOOTING" | "RESOLVED" | "CANCELLED";
+export type LineDisplayStatus = "NO_STOCK" | "ON_HOLD" | "OPEN" | "CHECKING" | "FOUND" | "FOUND_AT_ORIGINAL" | "WAITING_RETRIEVAL" | "RETRIEVING" | "RETRIEVAL_FAILED" | "RETRIEVAL_UNASSIGNED" | "RETRIEVED" | "NOT_FOUND" | "WRONG_LOCATION" | "TROUBLESHOOTING" | "RESOLVED" | "CANCELLED";
 export type ReplenishmentState = "NONE" | "WAITING" | "COMPLETED";
 export type LineProjection = {
   lineId: string; caseId: string; orderNumber: string;
@@ -60,8 +60,10 @@ type ShortPickLineRow = typeof shortPickLines.$inferSelect;
 type CheckTaskRow = typeof checkTasks.$inferSelect;
 
 function displayStatusForLine(line: ShortPickLineRow, latestCompletionCode: string | null, nextAction: NextActionCode): LineDisplayStatus {
+  if (line.state === "RESOLVED" && line.resolutionCode === "NO_STOCK") return "NO_STOCK";
   if (line.state === "RESOLVED") return line.retrievalState === "RETRIEVED" ? "RETRIEVED" : "RESOLVED";
   if (line.state === "CANCELLED") return "CANCELLED";
+  if (nextAction === "REPLENISH") return "ON_HOLD";
   if (nextAction === "ASSIGN_RETRIEVAL") return "RETRIEVAL_UNASSIGNED";
   // A nonterminal completed replenishment carries a pending/failed retrieval obligation.
   // Surface it as waiting retrieval/retry before any active-check or replenishment hint, without mutating main state.
@@ -111,15 +113,15 @@ function nextActionForLine(line: ShortPickLineRow, phase: "PICKING" | "STAGED" |
   if (line.state === "OPEN" && line.replenishmentState === "COMPLETED") {
     return { nextActionCode: "WAIT", nextActionParams: { lineId: line.id }, actionOwnerUserId: line.replenishmentRetrieverUserId, blockingReasonCode: "AWAITING_RETRIEVAL" };
   }
+  if (line.replenishmentState === "WAITING") {
+    return { nextActionCode: "REPLENISH", nextActionParams: { lineId: line.id }, actionOwnerUserId: line.replenishmentActorUserId, blockingReasonCode: "AWAITING_REPLENISHMENT" };
+  }
   if (line.state === "CHECKING" || activeTask) {
     const owner = activeTask ? (activeTask.assignedToUserId ?? activeTask.claimedByUserId) : line.currentResponsibleUserId;
     return { nextActionCode: "COMPLETE_CHECK", nextActionParams: { lineId: line.id }, actionOwnerUserId: owner, blockingReasonCode: "CHECK_CLAIMED" };
   }
   if ((line.state === "FOUND" && (line.retrievalState === "PENDING" || line.retrievalState === "FAILED" || line.retrievalState === "IN_PROGRESS")) || line.state === "RETRIEVING") {
     return { nextActionCode: "RETRIEVE", nextActionParams: { lineId: line.id }, actionOwnerUserId: line.retrievalResponsibleUserId, blockingReasonCode: "AWAITING_RETRIEVAL" };
-  }
-  if (line.state === "OPEN" && line.replenishmentState === "WAITING") {
-    return { nextActionCode: "REPLENISH", nextActionParams: { lineId: line.id }, actionOwnerUserId: line.replenishmentRetrieverUserId, blockingReasonCode: "AWAITING_REPLENISHMENT" };
   }
   if (line.state === "OPEN") {
     // Task availability is authoritative: never project CLAIM_CHECK without an AVAILABLE task.
@@ -241,7 +243,7 @@ async function readCase(db: Pick<ReturnType<typeof getDb>, "select" | "selectDis
   });
   const lineProjections = projectLines({ orderNumber: record.orderNumber, phase: record.phase, lines, checks, names });
   const aggregate = aggregateCaseDisplayStatus(record.phase, lines.map((line) => ({ id: line.id, state: line.state, retrievalState: line.retrievalState, replenishmentState: line.replenishmentState })), lineProjections);
-  const checkingCount = lines.filter((line) => line.state === "CHECKING"
+  const checkingCount = lines.filter((line) => line.state === "CHECKING" && line.replenishmentState !== "WAITING"
     && !(line.replenishmentState === "COMPLETED" && (line.retrievalState === "PENDING" || line.retrievalState === "IN_PROGRESS" || line.retrievalState === "FAILED"))).length;
   // Compatibility: the only consumer renders `issue_${currentIssue}` and labels
   // exist only for RETRIEVAL_PENDING (never WAITING_RETRIEVAL/RETRIEVING), so map

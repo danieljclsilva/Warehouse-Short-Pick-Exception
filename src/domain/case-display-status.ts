@@ -40,12 +40,12 @@ export type AggregateProjectionInput = {
 
 const codeOf = (value: string | null | undefined): string => (value ?? "").toUpperCase();
 
-const TERMINAL_CODES: Record<string, true> = { RESOLVED: true, CANCELLED: true, RETRIEVED: true };
+const TERMINAL_CODES: Record<string, true> = { NO_STOCK: true, RESOLVED: true, CANCELLED: true, RETRIEVED: true };
 const PENDING_RETRIEVAL_CODES: Record<string, true> = { FOUND: true, FOUND_AT_ORIGINAL: true, WAITING_RETRIEVAL: true, RETRIEVAL_PENDING: true };
 type ProjectionLookup = ReadonlyMap<string, AggregateProjectionInput | string | null | undefined>;
 
 export function hasPendingRetrievalObligation(line: Pick<AggregateLineInput, "state" | "retrievalState" | "replenishmentState">) {
-  return line.state !== "RESOLVED" && line.state !== "CANCELLED"
+  return line.replenishmentState !== "WAITING" && line.state !== "RESOLVED" && line.state !== "CANCELLED"
     && (line.state === "FOUND" || line.replenishmentState === "COMPLETED")
     && (line.retrievalState === "PENDING" || line.retrievalState === "IN_PROGRESS" || line.retrievalState === "FAILED");
 }
@@ -102,6 +102,7 @@ export function aggregateCaseDisplayStatus(
     if (!state && TERMINAL_CODES[display]) return;
     // Likewise a stale RETRIEVED flag must not resolve nonterminal work.
     if (!state && retrieval === "RETRIEVED") return;
+    if (codeOf(line.replenishmentState) === "WAITING") { open = true; return; }
     if (retrieval === "FAILED" || display === "RETRIEVAL_FAILED") { failed = true; return; }
     // A completed replenishment preserves main CHECKING but hides it from the
     // check queue while its retrieval obligation is PENDING/IN_PROGRESS/FAILED.

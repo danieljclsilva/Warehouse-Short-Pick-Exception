@@ -70,6 +70,11 @@ export function checkCompletedDetail(event: CaseTimelineEvent, tr: Translator): 
 const ASSIGNMENT_TYPES = new Set(["CHECK_ASSIGNED", "CHECK_REASSIGNED", "CHECK_CLAIMED", "RETRIEVAL_ASSIGNED", "RESPONSIBILITY_CHANGED", "CASE_REOPENED", "CASE_REPAIRED", "CHECK_REQUESTED", "CASE_CREATED"]);
 
 export function timelineLabelFor(event: CaseTimelineEvent, tr: Translator): string {
+  if (["LINE_NO_STOCK", "REPLENISHMENT_WAITING", "REPLENISHMENT_COMPLETED"].includes(event.eventType)) {
+    const { sku, retrievalLocation } = event.details ?? {};
+    return [tr(`event_${event.eventType}` as MessageKey), sku, retrievalLocation]
+      .filter(value => typeof value === "string" && value).join(" · ");
+  }
   if (event.eventType === "RETRIEVAL_FAILED" && typeof event.details?.retrievalLocation === "string") {
     return `${tr("event_RETRIEVAL_FAILED")} · ${event.details.retrievalLocation}`;
   }

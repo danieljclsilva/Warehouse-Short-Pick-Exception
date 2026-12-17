@@ -1,5 +1,6 @@
 "use client";
 
+import { canResolveNoStock } from "@/domain/permissions";
 import { useAssignmentChime } from "./use-assignment-chime";
 import { ConnectionContext, ConnectionStatus, useConnectionSources } from "./connection-status";
 import { mergeTimeline } from "./case-navigation";
@@ -250,8 +251,8 @@ export function briefInstructionForLine(line: Omit<DeepLinkLine, "id"> & { id?: 
 
 export function stepperStageForLine(line: { state?: string | null; displayStatus?: string | null; pickerRetrieval?: boolean | null }): "waiting" | "ready" | "done" {
   const status = (line.displayStatus ?? line.state ?? "").toUpperCase();
-  if (status === "RESOLVED" || status === "RETRIEVED" || status === "CANCELLED") return "done";
-  if (status === "RETRIEVAL_UNASSIGNED") return "waiting";
+  if (status === "NO_STOCK" || status === "RESOLVED" || status === "RETRIEVED" || status === "CANCELLED") return "done";
+  if (status === "ON_HOLD" || status === "RETRIEVAL_UNASSIGNED") return "waiting";
   if (status === "FOUND" || status === "FOUND_AT_ORIGINAL" || status === "WAITING_RETRIEVAL" || status === "RETRIEVING" || line.pickerRetrieval === true) return "ready";
   if (status === "RETRIEVE" || status === "RETRIEVE_REQUESTED") return "ready";
   return "waiting";
@@ -331,7 +332,7 @@ export function DeepCaseView({ tr, locale = "en", data, lineId, canViewMessages,
               sku: line.sku || "—",
               quantity: typeof quantity === "number" ? quantity : 0,
               state: closed ? "RESOLVED" : line.state || line.displayStatus || "OPEN",
-              displayStatus: closed ? "RESOLVED" : displayStatus,
+              displayStatus: closed && displayStatus !== "NO_STOCK" ? "RESOLVED" : displayStatus,
               discoveredLocation: line.discoveredLocation,
               replenishmentState: line.replenishmentState,
             };
@@ -1127,7 +1128,7 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
                 canClose={user.permissions.includes("RESOLVE_CASE")}
                 canReopen={user.permissions.includes("REOPEN_CASE")}
                 canChangePhase={user.permissions.includes("MARK_ORDER_STAGED")}
-                canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")}
+                canResolveStock={canResolveNoStock(user)} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")}
                 canRequestCheck={user.permissions.includes("ASSIGN_CHECK")}
                 canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")}
                 focusedCaseId={liveFocus?.section === "openCases" ? liveFocus.caseId : null}
@@ -1154,11 +1155,11 @@ export function AuthApp({ initialInviteToken = "", initialView = "login" }: Auth
             ) : activeSection === "reports" && allowedNavigation.some((item) => item.key === "reports") ? (
               <AnalyticsDashboard tr={tr} locale={locale} canExport={user.permissions.includes("EXPORT_ANALYTICS")} />
             ) : canUsePickerWorkflow && activeSection === "myWork" ? (
-              <PickerWorkflow locale={locale} tr={tr} userId={user.id} canReportShortPick={Boolean(user.permissions.includes("REPORT_SHORT_PICK"))} canViewOwnCases={user.permissions.includes("VIEW_OWN_CASES")} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAddMessages={user.permissions.includes("ADD_CASE_MESSAGE")} canOverrideDuplicateLine={canOverrideDuplicateLine} canStage={user.permissions.includes("MARK_ORDER_STAGED")} canConfirmRetrieval={user.permissions.includes("CONFIRM_RETRIEVAL")} canClose={user.permissions.includes("RESOLVE_CASE")} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} focusedCaseId={liveFocus?.section === "myWork" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "myWork" ? liveFocus.nonce : 0} focusFromNotification={liveFocus?.section === "myWork"} focusedLineId={liveFocus?.section === "myWork" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
+              <PickerWorkflow locale={locale} tr={tr} userId={user.id} canReportShortPick={Boolean(user.permissions.includes("REPORT_SHORT_PICK"))} canViewOwnCases={user.permissions.includes("VIEW_OWN_CASES")} canViewMessages={user.permissions.includes("VIEW_CASE_MESSAGES")} canAddMessages={user.permissions.includes("ADD_CASE_MESSAGE")} canOverrideDuplicateLine={canOverrideDuplicateLine} canStage={user.permissions.includes("MARK_ORDER_STAGED")} canConfirmRetrieval={user.permissions.includes("CONFIRM_RETRIEVAL")} canClose={user.permissions.includes("RESOLVE_CASE")} canResolveStock={canResolveNoStock(user)} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} focusedCaseId={liveFocus?.section === "myWork" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "myWork" ? liveFocus.nonce : 0} focusFromNotification={liveFocus?.section === "myWork"} focusedLineId={liveFocus?.section === "myWork" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
             ) : activeSection === "history" && allowedNavigation.some((item) => item.key === "history") ? (
               <CaseHistory locale={locale} tr={tr} onOpenCase={openHistoryCase} />
             ) : activeSection === "assignments" && allowedNavigation.some((item) => item.key === "assignments") ? (
-              <CheckWorkflow userId={user.id} locale={locale} tr={tr} canViewAvailable={user.permissions.includes("VIEW_AVAILABLE_CHECKS") || user.permissions.includes("ASSIGN_CHECK")} canClaim={user.permissions.includes("CLAIM_CHECK")} canComplete={user.permissions.includes("COMPLETE_CHECK")} canAssign={user.permissions.includes("ASSIGN_CHECK")} canReassign={user.permissions.includes("REASSIGN_CHECK")} canRetrieve={user.permissions.includes("CONFIRM_RETRIEVAL")} canRetrieveForOthers={user.permissions.includes("RETRIEVE_FOR_OTHER_PICKER")} canMessage={user.permissions.includes("ADD_CASE_MESSAGE")} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} canViewAllOpenCases={user.permissions.includes("VIEW_ALL_OPEN_CASES")} focusedCaseId={liveFocus?.section === "assignments" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "assignments" ? liveFocus.nonce : 0} focusedLineId={liveFocus?.section === "assignments" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
+              <CheckWorkflow userId={user.id} locale={locale} tr={tr} canViewAvailable={user.permissions.includes("VIEW_AVAILABLE_CHECKS") || user.permissions.includes("ASSIGN_CHECK")} canClaim={user.permissions.includes("CLAIM_CHECK")} canComplete={user.permissions.includes("COMPLETE_CHECK")} canAssign={user.permissions.includes("ASSIGN_CHECK")} canReassign={user.permissions.includes("REASSIGN_CHECK")} canRetrieve={user.permissions.includes("CONFIRM_RETRIEVAL")} canRetrieveForOthers={user.permissions.includes("RETRIEVE_FOR_OTHER_PICKER")} canMessage={user.permissions.includes("ADD_CASE_MESSAGE")} canResolveStock={canResolveNoStock(user)} canRecordReplenishment={user.permissions.includes("RECORD_REPLENISHMENT")} canReportLocation={user.permissions.includes("REPORT_NEW_LOCATION")} canViewAllOpenCases={user.permissions.includes("VIEW_ALL_OPEN_CASES")} focusedCaseId={liveFocus?.section === "assignments" ? liveFocus.caseId : null} focusedNonce={liveFocus?.section === "assignments" ? liveFocus.nonce : 0} focusedLineId={liveFocus?.section === "assignments" ? liveFocus.lineId : null} onFocusConsumed={consumeLiveFocus} onFocusedClose={closeFocusedCase} />
             ) : canCreateInvites && activeSection === "invitations" ? (
               <>
                 <div className="content-heading"><div><h1>{tr("inviteManagementTitle")}</h1><p>{tr("inviteManagementDescription")}</p></div></div>

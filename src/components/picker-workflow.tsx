@@ -54,6 +54,7 @@ type PickerWorkflowProps = {
   canConfirmRetrieval: boolean;
   canClose: boolean;
   /** Explicit RECORD_REPLENISHMENT grant: normally false, but a granted picker gets the shared writer. */
+  canResolveStock?: boolean;
   canRecordReplenishment?: boolean;
   canReportLocation?: boolean;
   canViewMessages?: boolean;
@@ -158,7 +159,7 @@ function LocationReportForm({ tr, caseId, lineId, onReported }: {
   );
 }
 
-export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canViewOwnCases = false, canOverrideDuplicateLine, canStage, canConfirmRetrieval, canClose, canRecordReplenishment = false, canReportLocation = false, canViewMessages = false, canAddMessages = false, focusedCaseId, focusedLineId = null, focusedNonce, focusFromNotification, onFocusConsumed, onFocusedClose }: PickerWorkflowProps) {
+export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canViewOwnCases = false, canOverrideDuplicateLine, canStage, canConfirmRetrieval, canClose, canResolveStock = false, canRecordReplenishment = false, canReportLocation = false, canViewMessages = false, canAddMessages = false, focusedCaseId, focusedLineId = null, focusedNonce, focusFromNotification, onFocusConsumed, onFocusedClose }: PickerWorkflowProps) {
   const [timelinePages, setTimelinePages] = useState<Record<string, number>>({});
   const [openCaseTabs, setOpenCaseTabs] = useState<OpenCaseTab[]>([]);
   const [openCasesLoading, setOpenCasesLoading] = useState(canViewOwnCases);
@@ -633,11 +634,12 @@ export function PickerWorkflow({ locale, tr, userId, canReportShortPick, canView
                 showRetrievalNotRequired={false}
                 deliveryLocation={displayCase.physicalLocation || displayCase.stagingLocation}
                 actions={{
-                  canRecordReplenishment,
+                  canResolveStock, canRecordReplenishment,
                   canRetrieve: canRetrieveLine,
                   canReportLocation: Boolean(canReportLocationLine),
                   busyId: busy ? activeCase?.id ?? "busy" : "",
-                  onSaved: async () => { if (activeCase) await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); },
+                  onStockActionStart: () => setActionNotice(""),
+                  onSaved: async message => { if (activeCase) await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); setActionNotice(message); },
                   onRetrieve: (lineId, result) => void confirmLineRetrieval(displayCase.id, lineId, result),
                   reportForm: (lineId) => canReportLocationLine && activeCase ? <LocationReportForm tr={tr} caseId={activeCase.id} lineId={lineId} onReported={async () => { await openCase(activeCase.id, timelinePages[activeCase.id] ?? 1); setActionNotice(tr("reportLocationSaved" as MessageKey)); }} /> : null,
                 }}
